@@ -60,7 +60,7 @@ npm run e2e
 ## Status and honest limits
 
 - No live model has been run from this repository's CI. The sandbox used to build it could not reach model providers. All automated runs use `RuleModel` or the mock router, which are rule followers, not models.
-- Hosting is not set up. GitHub Pages on a private repository needs a paid plan. Project Pages sites also share one origin, so Tidepool needs its own host for the cross-origin demo.
+- Hosting: `.github/workflows/pages.yml` deploys on push to `main`, putting Lineage at the Pages root and Tidepool at `/tidepool/`. All of an account's project Pages sites share one origin, so this demo is same-origin. For the cross-origin demo, host `peer/tidepool/` on its own origin, such as a custom subdomain, and set the repository variable `TIDEPOOL_URL` to its network URL. A Pages site is public even when the repository is private.
 - Static hosts cannot send the worker's Content-Security-Policy header, so the page uses a `<meta>` CSP.
 - With the reference runtime, `website_*` write actions run without a dialog. Only irreversible ones ask. Lineage marks `measure_baseline` and `start_evolution` irreversible so they always ask, with a token estimate.
 
