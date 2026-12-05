@@ -35,9 +35,12 @@ export const HARNESS_BASE = "https://harness.lineage.invalid";
  * :return: The result to give the agent.
  */
 export function stubResult(stub, args) {
+  // Arguments the model left out take the stub's defaults, so {children: 0} and no
+  // children match the same rule.
+  const normalized = { ...(stub.defaults || {}), ...args };
   for (const rule of stub.returns_when || []) {
     const when = rule.when || {};
-    if (Object.entries(when).every(([key, value]) => JSON.stringify(args[key]) === JSON.stringify(value))) {
+    if (Object.entries(when).every(([key, value]) => JSON.stringify(normalized[key]) === JSON.stringify(value))) {
       return cloneData(rule.result);
     }
   }

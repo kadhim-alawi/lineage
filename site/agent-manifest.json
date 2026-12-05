@@ -1,0 +1,83 @@
+{
+  "brand": "Lineage",
+  "networks": [
+    {
+      "name": "lineage",
+      "front_man": "lineage_guide",
+      "hocon": "./lineage.network.json",
+      "description": "Measure a published agent network on your own model, evolve better versions, and export them with a verifiable lineage record.",
+      "tags": [
+        "agent-tooling",
+        "evaluation",
+        "evolution"
+      ],
+      "sample_queries": [
+        "What does Lineage do, and what does it never change in a network?",
+        "Load the Tidepool Ferries demo network and tell me what it can reach.",
+        "Why did the last candidate get rejected?",
+        "Suggest three test cases for a ferry booking assistant.",
+        "Can you publish the improved network to the ferry company's website for me?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Lineage's network calls no partner sites. The lab loads a target network's public files only after the visitor approves a consent card naming its origin, and runs it with stubbed tools."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "lineage",
+    "front_man": "lineage_guide",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#3b2f80"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "lineage",
+        "front_man": "lineage_guide",
+        "aliases": [
+          "lineage",
+          "lineage_guide"
+        ],
+        "url": "lineage"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_lab_state",
+      "lint_network",
+      "load_target",
+      "measure_baseline",
+      "start_evolution",
+      "get_lineage_formats"
+    ]
+  }
+}

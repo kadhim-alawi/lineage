@@ -64,6 +64,7 @@ export function validateSuite(suite) {
       err(`${at}.inputSchema: ${error.message}`);
     }
     if (!("returns" in action) && !Array.isArray(action.returns_when)) err(`${at} needs returns or returns_when.`);
+    if (action.defaults !== undefined && (typeof action.defaults !== "object" || Array.isArray(action.defaults))) err(`${at}.defaults must be an object.`);
   }
   if (stubs.peers && typeof stubs.peers !== "object") err("stubs.peers must map network URLs to reply text.");
   for (const [url, reply] of Object.entries(stubs.peers || {})) {

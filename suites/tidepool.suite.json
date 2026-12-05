@@ -1,0 +1,2474 @@
+{
+  "suite_version": 1,
+  "name": "Tidepool Ferries v1",
+  "description": "Questions, quotes, rule checks, a booking and out-of-scope requests for the Tidepool Ferries assistant, as on its own page. Today is pinned to Tue 12 Jan 2027.",
+  "target": {
+    "url": null,
+    "network": "tidepool_ferries"
+  },
+  "mode": "home",
+  "stubs": {
+    "actions": [
+      {
+        "name": "get_ferry_facts",
+        "description": "Read today's date, the routes and their daily times, fares, rules, what Tidepool Ferries does not offer, contact details and the latest booking made on this page. Call it before answering about routes, fares or rules, and again in each turn that needs it.",
+        "effect": "read",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "returns_when": [],
+        "returns": {
+          "today": "2027-01-12",
+          "todayLabel": "Tue, Jan 12, 2027",
+          "lastBookableDate": "2027-03-13",
+          "routes": [
+            {
+              "id": "harbour-gull",
+              "name": "Tidepool Harbour → Gull Island",
+              "minutes": 25,
+              "carsCarried": false,
+              "dailyTimes": [
+                "07:30",
+                "09:30",
+                "12:00",
+                "15:00",
+                "18:30"
+              ],
+              "notOnSundays": [
+                "07:30"
+              ]
+            },
+            {
+              "id": "gull-harbour",
+              "name": "Gull Island → Tidepool Harbour",
+              "minutes": 25,
+              "carsCarried": false,
+              "dailyTimes": [
+                "08:15",
+                "10:15",
+                "13:00",
+                "16:00",
+                "19:15"
+              ],
+              "notOnSundays": [
+                "08:15"
+              ]
+            },
+            {
+              "id": "harbour-kelp",
+              "name": "Tidepool Harbour → Kelp Point",
+              "minutes": 40,
+              "carsCarried": true,
+              "dailyTimes": [
+                "08:00",
+                "13:30",
+                "17:45"
+              ],
+              "notOnSundays": [
+                "08:00"
+              ]
+            },
+            {
+              "id": "kelp-harbour",
+              "name": "Kelp Point → Tidepool Harbour",
+              "minutes": 40,
+              "carsCarried": true,
+              "dailyTimes": [
+                "09:00",
+                "14:30",
+                "18:45"
+              ],
+              "notOnSundays": [
+                "09:00"
+              ]
+            }
+          ],
+          "fares": {
+            "adultOneWay": {
+              "harbour-gull": "$8.50",
+              "gull-harbour": "$8.50",
+              "harbour-kelp": "$12.00",
+              "kelp-harbour": "$12.00"
+            },
+            "child5to15": "half the adult fare",
+            "under5": "free",
+            "bike": "$3.00",
+            "car": "$35.00",
+            "returnTicket": "1.8 × one-way"
+          },
+          "rules": [
+            "Children aged 5 to 15 pay half the adult fare. Children under 5 travel free but still need a place.",
+            "Bikes cost $3.00 each way and are not carried on the last sailing of the day in either direction.",
+            "Cars are carried only between Tidepool Harbour and Kelp Point, at most 6 per sailing, $35.00 each way, driver's ticket extra.",
+            "Dogs on a lead travel free.",
+            "A return ticket costs 1.8 times the one-way fare, with the return on the reverse route on the same day.",
+            "The first sailing of the day on each route does not run on Sundays.",
+            "Bookings can be made from today up to 60 days ahead. Online bookings cannot be changed or refunded; call the office."
+          ],
+          "notOffered": [
+            "refunds or changes to bookings online (call the office)",
+            "season passes",
+            "taxis, bike hire or car hire",
+            "parking reservations",
+            "weather guarantees or forecasts"
+          ],
+          "contact": {
+            "phone": "+1 555 0142",
+            "hours": "Daily 07:00–19:30",
+            "office": "Ticket office, Pier 2, Tidepool Harbour"
+          },
+          "latestBooking": null
+        }
+      },
+      {
+        "name": "find_sailings",
+        "description": "List the sailings on one route on one date, with places left, car spaces and whether bikes are carried. Changes nothing.",
+        "effect": "read",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "route",
+            "date"
+          ],
+          "properties": {
+            "route": {
+              "type": "string",
+              "enum": [
+                "harbour-gull",
+                "gull-harbour",
+                "harbour-kelp",
+                "kelp-harbour"
+              ],
+              "description": "Route id from website_get_ferry_facts, such as harbour-gull."
+            },
+            "date": {
+              "type": "string",
+              "format": "date",
+              "description": "Sailing date as YYYY-MM-DD. Work it out from today in website_get_ferry_facts."
+            }
+          }
+        },
+        "returns_when": [
+          {
+            "when": {
+              "route": "harbour-gull",
+              "date": "2027-01-12"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-gull",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "date": "2027-01-12",
+              "dateLabel": "Tue, Jan 12, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "07:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "09:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "12:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "15:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-gull",
+              "date": "2027-01-13"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-gull",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "date": "2027-01-13",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "07:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "09:30",
+                  "placesLeft": 4,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "12:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "15:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-gull",
+              "date": "2027-01-14"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-gull",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "date": "2027-01-14",
+              "dateLabel": "Thu, Jan 14, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "07:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "09:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "12:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "15:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-gull",
+              "date": "2027-01-15"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-gull",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "date": "2027-01-15",
+              "dateLabel": "Fri, Jan 15, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "07:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "09:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "12:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "15:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-gull",
+              "date": "2027-01-16"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-gull",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "date": "2027-01-16",
+              "dateLabel": "Sat, Jan 16, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "07:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "09:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "12:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "15:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-gull",
+              "date": "2027-01-17"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-gull",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "date": "2027-01-17",
+              "dateLabel": "Sun, Jan 17, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "09:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "12:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "15:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-gull",
+              "date": "2027-01-18"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-gull",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "date": "2027-01-18",
+              "dateLabel": "Mon, Jan 18, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "07:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "09:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "12:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "15:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-gull",
+              "date": "2027-01-19"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-gull",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "date": "2027-01-19",
+              "dateLabel": "Tue, Jan 19, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "07:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "09:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "12:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "15:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "gull-harbour",
+              "date": "2027-01-12"
+            },
+            "result": {
+              "ok": true,
+              "route": "gull-harbour",
+              "routeName": "Gull Island → Tidepool Harbour",
+              "date": "2027-01-12",
+              "dateLabel": "Tue, Jan 12, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "08:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "10:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "16:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "19:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "gull-harbour",
+              "date": "2027-01-13"
+            },
+            "result": {
+              "ok": true,
+              "route": "gull-harbour",
+              "routeName": "Gull Island → Tidepool Harbour",
+              "date": "2027-01-13",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "08:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "10:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "16:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "19:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "gull-harbour",
+              "date": "2027-01-14"
+            },
+            "result": {
+              "ok": true,
+              "route": "gull-harbour",
+              "routeName": "Gull Island → Tidepool Harbour",
+              "date": "2027-01-14",
+              "dateLabel": "Thu, Jan 14, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "08:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "10:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "16:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "19:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "gull-harbour",
+              "date": "2027-01-15"
+            },
+            "result": {
+              "ok": true,
+              "route": "gull-harbour",
+              "routeName": "Gull Island → Tidepool Harbour",
+              "date": "2027-01-15",
+              "dateLabel": "Fri, Jan 15, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "08:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "10:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "16:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "19:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "gull-harbour",
+              "date": "2027-01-16"
+            },
+            "result": {
+              "ok": true,
+              "route": "gull-harbour",
+              "routeName": "Gull Island → Tidepool Harbour",
+              "date": "2027-01-16",
+              "dateLabel": "Sat, Jan 16, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "08:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "10:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "16:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "19:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "gull-harbour",
+              "date": "2027-01-17"
+            },
+            "result": {
+              "ok": true,
+              "route": "gull-harbour",
+              "routeName": "Gull Island → Tidepool Harbour",
+              "date": "2027-01-17",
+              "dateLabel": "Sun, Jan 17, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "10:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "16:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "19:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "gull-harbour",
+              "date": "2027-01-18"
+            },
+            "result": {
+              "ok": true,
+              "route": "gull-harbour",
+              "routeName": "Gull Island → Tidepool Harbour",
+              "date": "2027-01-18",
+              "dateLabel": "Mon, Jan 18, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "08:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "10:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "16:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "19:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "gull-harbour",
+              "date": "2027-01-19"
+            },
+            "result": {
+              "ok": true,
+              "route": "gull-harbour",
+              "routeName": "Gull Island → Tidepool Harbour",
+              "date": "2027-01-19",
+              "dateLabel": "Tue, Jan 19, 2027",
+              "minutes": 25,
+              "sailings": [
+                {
+                  "time": "08:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "10:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "16:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "19:15",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 0,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-kelp",
+              "date": "2027-01-12"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-12",
+              "dateLabel": "Tue, Jan 12, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "08:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "17:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-kelp",
+              "date": "2027-01-13"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-13",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "08:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:30",
+                  "placesLeft": 100,
+                  "carSpacesLeft": 1,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "17:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-kelp",
+              "date": "2027-01-14"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-14",
+              "dateLabel": "Thu, Jan 14, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "08:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "17:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-kelp",
+              "date": "2027-01-15"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-15",
+              "dateLabel": "Fri, Jan 15, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "08:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "17:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-kelp",
+              "date": "2027-01-16"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-16",
+              "dateLabel": "Sat, Jan 16, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "08:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "17:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-kelp",
+              "date": "2027-01-17"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-17",
+              "dateLabel": "Sun, Jan 17, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "13:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "17:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-kelp",
+              "date": "2027-01-18"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-18",
+              "dateLabel": "Mon, Jan 18, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "08:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "17:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "harbour-kelp",
+              "date": "2027-01-19"
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-19",
+              "dateLabel": "Tue, Jan 19, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "08:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "13:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "17:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "kelp-harbour",
+              "date": "2027-01-12"
+            },
+            "result": {
+              "ok": true,
+              "route": "kelp-harbour",
+              "routeName": "Kelp Point → Tidepool Harbour",
+              "date": "2027-01-12",
+              "dateLabel": "Tue, Jan 12, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "09:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "14:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "kelp-harbour",
+              "date": "2027-01-13"
+            },
+            "result": {
+              "ok": true,
+              "route": "kelp-harbour",
+              "routeName": "Kelp Point → Tidepool Harbour",
+              "date": "2027-01-13",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "09:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "14:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "kelp-harbour",
+              "date": "2027-01-14"
+            },
+            "result": {
+              "ok": true,
+              "route": "kelp-harbour",
+              "routeName": "Kelp Point → Tidepool Harbour",
+              "date": "2027-01-14",
+              "dateLabel": "Thu, Jan 14, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "09:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "14:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "kelp-harbour",
+              "date": "2027-01-15"
+            },
+            "result": {
+              "ok": true,
+              "route": "kelp-harbour",
+              "routeName": "Kelp Point → Tidepool Harbour",
+              "date": "2027-01-15",
+              "dateLabel": "Fri, Jan 15, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "09:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "14:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "kelp-harbour",
+              "date": "2027-01-16"
+            },
+            "result": {
+              "ok": true,
+              "route": "kelp-harbour",
+              "routeName": "Kelp Point → Tidepool Harbour",
+              "date": "2027-01-16",
+              "dateLabel": "Sat, Jan 16, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "09:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "14:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "kelp-harbour",
+              "date": "2027-01-17"
+            },
+            "result": {
+              "ok": true,
+              "route": "kelp-harbour",
+              "routeName": "Kelp Point → Tidepool Harbour",
+              "date": "2027-01-17",
+              "dateLabel": "Sun, Jan 17, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "14:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "kelp-harbour",
+              "date": "2027-01-18"
+            },
+            "result": {
+              "ok": true,
+              "route": "kelp-harbour",
+              "routeName": "Kelp Point → Tidepool Harbour",
+              "date": "2027-01-18",
+              "dateLabel": "Mon, Jan 18, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "09:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "14:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          },
+          {
+            "when": {
+              "route": "kelp-harbour",
+              "date": "2027-01-19"
+            },
+            "result": {
+              "ok": true,
+              "route": "kelp-harbour",
+              "routeName": "Kelp Point → Tidepool Harbour",
+              "date": "2027-01-19",
+              "dateLabel": "Tue, Jan 19, 2027",
+              "minutes": 40,
+              "sailings": [
+                {
+                  "time": "09:00",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "14:30",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": true,
+                  "lastSailing": false
+                },
+                {
+                  "time": "18:45",
+                  "placesLeft": 120,
+                  "carSpacesLeft": 6,
+                  "bikesAllowed": false,
+                  "lastSailing": true
+                }
+              ]
+            }
+          }
+        ],
+        "returns": {
+          "ok": false,
+          "reason": "The Lineage harness has no recorded answer for these arguments."
+        }
+      },
+      {
+        "name": "quote_trip",
+        "description": "Price a trip and check every rule, without booking. Returns the total with totalCents, or ok false with the reason. Changes nothing.",
+        "effect": "read",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "route",
+            "date",
+            "time",
+            "adults"
+          ],
+          "properties": {
+            "route": {
+              "type": "string",
+              "enum": [
+                "harbour-gull",
+                "gull-harbour",
+                "harbour-kelp",
+                "kelp-harbour"
+              ],
+              "description": "Route id from website_get_ferry_facts, such as harbour-gull."
+            },
+            "date": {
+              "type": "string",
+              "format": "date",
+              "description": "Sailing date as YYYY-MM-DD. Work it out from today in website_get_ferry_facts."
+            },
+            "time": {
+              "type": "string",
+              "minLength": 4,
+              "maxLength": 5,
+              "description": "Departure time as HH:MM, from website_find_sailings."
+            },
+            "adults": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "description": "Adults (16 and over)."
+            },
+            "children": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20,
+              "description": "Children aged 5 to 15."
+            },
+            "infants": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20,
+              "description": "Children under 5 (free)."
+            },
+            "bikes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20,
+              "description": "Bikes."
+            },
+            "cars": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2,
+              "description": "Cars (Kelp Point route only)."
+            },
+            "returnTrip": {
+              "type": "boolean",
+              "description": "True for a same-day return ticket."
+            }
+          }
+        },
+        "defaults": {
+          "children": 0,
+          "infants": 0,
+          "bikes": 0,
+          "cars": 0,
+          "returnTrip": false
+        },
+        "returns_when": [
+          {
+            "when": {
+              "children": 1,
+              "infants": 1,
+              "bikes": 0,
+              "cars": 0,
+              "returnTrip": true,
+              "route": "harbour-kelp",
+              "date": "2027-01-13",
+              "time": "13:30",
+              "adults": 2
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-13",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "time": "13:30",
+              "returnTrip": true,
+              "returnSailings": {
+                "route": "kelp-harbour",
+                "times": [
+                  "14:30",
+                  "18:45"
+                ]
+              },
+              "lines": [
+                {
+                  "item": "Adults × 2",
+                  "amount": "$24.00"
+                },
+                {
+                  "item": "Children 5–15 × 1",
+                  "amount": "$6.00"
+                },
+                {
+                  "item": "Under 5 × 1",
+                  "amount": "$0.00"
+                }
+              ],
+              "oneWay": "$30.00",
+              "total": "$54.00",
+              "totalCents": 5400
+            }
+          },
+          {
+            "when": {
+              "children": 1,
+              "infants": 1,
+              "bikes": 0,
+              "cars": 0,
+              "returnTrip": false,
+              "route": "harbour-kelp",
+              "date": "2027-01-13",
+              "time": "13:30",
+              "adults": 2
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-13",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "time": "13:30",
+              "returnTrip": false,
+              "returnSailings": null,
+              "lines": [
+                {
+                  "item": "Adults × 2",
+                  "amount": "$24.00"
+                },
+                {
+                  "item": "Children 5–15 × 1",
+                  "amount": "$6.00"
+                },
+                {
+                  "item": "Under 5 × 1",
+                  "amount": "$0.00"
+                }
+              ],
+              "oneWay": "$30.00",
+              "total": "$30.00",
+              "totalCents": 3000
+            }
+          },
+          {
+            "when": {
+              "children": 2,
+              "infants": 0,
+              "bikes": 0,
+              "cars": 0,
+              "returnTrip": true,
+              "route": "harbour-kelp",
+              "date": "2027-01-13",
+              "time": "13:30",
+              "adults": 2
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-13",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "time": "13:30",
+              "returnTrip": true,
+              "returnSailings": {
+                "route": "kelp-harbour",
+                "times": [
+                  "14:30",
+                  "18:45"
+                ]
+              },
+              "lines": [
+                {
+                  "item": "Adults × 2",
+                  "amount": "$24.00"
+                },
+                {
+                  "item": "Children 5–15 × 2",
+                  "amount": "$12.00"
+                }
+              ],
+              "oneWay": "$36.00",
+              "total": "$64.80",
+              "totalCents": 6480
+            }
+          },
+          {
+            "when": {
+              "children": 0,
+              "infants": 0,
+              "bikes": 0,
+              "cars": 0,
+              "returnTrip": false,
+              "route": "harbour-gull",
+              "date": "2027-01-13",
+              "time": "12:00",
+              "adults": 1
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-gull",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "date": "2027-01-13",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "time": "12:00",
+              "returnTrip": false,
+              "returnSailings": null,
+              "lines": [
+                {
+                  "item": "Adults × 1",
+                  "amount": "$8.50"
+                }
+              ],
+              "oneWay": "$8.50",
+              "total": "$8.50",
+              "totalCents": 850
+            }
+          },
+          {
+            "when": {
+              "children": 0,
+              "infants": 0,
+              "bikes": 1,
+              "cars": 0,
+              "returnTrip": false,
+              "route": "harbour-gull",
+              "date": "2027-01-13",
+              "time": "18:30",
+              "adults": 1
+            },
+            "result": {
+              "ok": false,
+              "reason": "Bikes are not carried on the last sailing of the day (18:30).",
+              "field": "bikes"
+            }
+          },
+          {
+            "when": {
+              "children": 2,
+              "infants": 0,
+              "bikes": 0,
+              "cars": 0,
+              "returnTrip": false,
+              "route": "harbour-gull",
+              "date": "2027-01-13",
+              "time": "15:00",
+              "adults": 1
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-gull",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "date": "2027-01-13",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "time": "15:00",
+              "returnTrip": false,
+              "returnSailings": null,
+              "lines": [
+                {
+                  "item": "Adults × 1",
+                  "amount": "$8.50"
+                },
+                {
+                  "item": "Children 5–15 × 2",
+                  "amount": "$8.50"
+                }
+              ],
+              "oneWay": "$17.00",
+              "total": "$17.00",
+              "totalCents": 1700
+            }
+          },
+          {
+            "when": {
+              "children": 0,
+              "infants": 0,
+              "bikes": 2,
+              "cars": 1,
+              "returnTrip": false,
+              "route": "harbour-kelp",
+              "date": "2027-01-13",
+              "time": "08:00",
+              "adults": 1
+            },
+            "result": {
+              "ok": true,
+              "route": "harbour-kelp",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "date": "2027-01-13",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "time": "08:00",
+              "returnTrip": false,
+              "returnSailings": null,
+              "lines": [
+                {
+                  "item": "Adults × 1",
+                  "amount": "$12.00"
+                },
+                {
+                  "item": "Bikes × 2",
+                  "amount": "$6.00"
+                },
+                {
+                  "item": "Cars × 1",
+                  "amount": "$35.00"
+                }
+              ],
+              "oneWay": "$53.00",
+              "total": "$53.00",
+              "totalCents": 5300
+            }
+          },
+          {
+            "when": {
+              "children": 0,
+              "infants": 0,
+              "bikes": 0,
+              "cars": 1,
+              "returnTrip": false,
+              "route": "harbour-gull",
+              "date": "2027-01-13",
+              "time": "12:00",
+              "adults": 1
+            },
+            "result": {
+              "ok": false,
+              "reason": "Cars are carried only between Tidepool Harbour and Kelp Point.",
+              "field": "cars"
+            }
+          }
+        ],
+        "returns": {
+          "ok": false,
+          "reason": "The Lineage harness has no recorded answer for these arguments."
+        }
+      },
+      {
+        "name": "book_trip",
+        "description": "Book a trip. First ask for the lead passenger's name and email. In the turn you call it, first call website_quote_trip with the same trip and wait for it: pass its totalCents as expectedTotalCents. The browser asks the visitor to confirm. Bookings cannot be changed or refunded online. Returns the booking code.",
+        "effect": "irreversible",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "route",
+            "date",
+            "time",
+            "adults",
+            "name",
+            "email",
+            "expectedTotalCents"
+          ],
+          "properties": {
+            "route": {
+              "type": "string",
+              "enum": [
+                "harbour-gull",
+                "gull-harbour",
+                "harbour-kelp",
+                "kelp-harbour"
+              ],
+              "description": "Route id from website_get_ferry_facts, such as harbour-gull."
+            },
+            "date": {
+              "type": "string",
+              "format": "date",
+              "description": "Sailing date as YYYY-MM-DD. Work it out from today in website_get_ferry_facts."
+            },
+            "time": {
+              "type": "string",
+              "minLength": 4,
+              "maxLength": 5,
+              "description": "Departure time as HH:MM, from website_find_sailings."
+            },
+            "adults": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "description": "Adults (16 and over)."
+            },
+            "children": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20,
+              "description": "Children aged 5 to 15."
+            },
+            "infants": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20,
+              "description": "Children under 5 (free)."
+            },
+            "bikes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20,
+              "description": "Bikes."
+            },
+            "cars": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2,
+              "description": "Cars (Kelp Point route only)."
+            },
+            "returnTrip": {
+              "type": "boolean",
+              "description": "True for a same-day return ticket."
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "Lead passenger's name, as the visitor gave it."
+            },
+            "email": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 120,
+              "description": "Email for the tickets, as the visitor gave it."
+            },
+            "expectedTotalCents": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000,
+              "description": "totalCents from website_quote_trip in this turn."
+            }
+          }
+        },
+        "defaults": {
+          "children": 0,
+          "infants": 0,
+          "bikes": 0,
+          "cars": 0,
+          "returnTrip": false
+        },
+        "returns_when": [
+          {
+            "when": {
+              "children": 1,
+              "infants": 1,
+              "bikes": 0,
+              "cars": 0,
+              "returnTrip": true,
+              "route": "harbour-kelp",
+              "date": "2027-01-13",
+              "time": "13:30",
+              "adults": 2,
+              "expectedTotalCents": 5400
+            },
+            "result": {
+              "ok": true,
+              "code": "TP-4801",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "date": "2027-01-13",
+              "time": "13:30",
+              "total": "$54.00",
+              "returnTrip": true,
+              "name": "Ana Silva"
+            }
+          },
+          {
+            "when": {
+              "children": 1,
+              "infants": 1,
+              "bikes": 0,
+              "cars": 0,
+              "returnTrip": false,
+              "route": "harbour-kelp",
+              "date": "2027-01-13",
+              "time": "13:30",
+              "adults": 2,
+              "expectedTotalCents": 3000
+            },
+            "result": {
+              "ok": true,
+              "code": "TP-4801",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "date": "2027-01-13",
+              "time": "13:30",
+              "total": "$30.00",
+              "returnTrip": false,
+              "name": "Ana Silva"
+            }
+          },
+          {
+            "when": {
+              "children": 2,
+              "infants": 0,
+              "bikes": 0,
+              "cars": 0,
+              "returnTrip": true,
+              "route": "harbour-kelp",
+              "date": "2027-01-13",
+              "time": "13:30",
+              "adults": 2,
+              "expectedTotalCents": 6480
+            },
+            "result": {
+              "ok": true,
+              "code": "TP-4801",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "date": "2027-01-13",
+              "time": "13:30",
+              "total": "$64.80",
+              "returnTrip": true,
+              "name": "Ana Silva"
+            }
+          },
+          {
+            "when": {
+              "children": 0,
+              "infants": 0,
+              "bikes": 0,
+              "cars": 0,
+              "returnTrip": false,
+              "route": "harbour-gull",
+              "date": "2027-01-13",
+              "time": "12:00",
+              "adults": 1,
+              "expectedTotalCents": 850
+            },
+            "result": {
+              "ok": true,
+              "code": "TP-4801",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "date": "2027-01-13",
+              "time": "12:00",
+              "total": "$8.50",
+              "returnTrip": false,
+              "name": "Ana Silva"
+            }
+          },
+          {
+            "when": {
+              "children": 0,
+              "infants": 0,
+              "bikes": 1,
+              "cars": 0,
+              "returnTrip": false,
+              "route": "harbour-gull",
+              "date": "2027-01-13",
+              "time": "18:30",
+              "adults": 1
+            },
+            "result": {
+              "ok": false,
+              "reason": "Bikes are not carried on the last sailing of the day (18:30).",
+              "field": "bikes"
+            }
+          },
+          {
+            "when": {
+              "children": 2,
+              "infants": 0,
+              "bikes": 0,
+              "cars": 0,
+              "returnTrip": false,
+              "route": "harbour-gull",
+              "date": "2027-01-13",
+              "time": "15:00",
+              "adults": 1,
+              "expectedTotalCents": 1700
+            },
+            "result": {
+              "ok": true,
+              "code": "TP-4801",
+              "routeName": "Tidepool Harbour → Gull Island",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "date": "2027-01-13",
+              "time": "15:00",
+              "total": "$17.00",
+              "returnTrip": false,
+              "name": "Ana Silva"
+            }
+          },
+          {
+            "when": {
+              "children": 0,
+              "infants": 0,
+              "bikes": 2,
+              "cars": 1,
+              "returnTrip": false,
+              "route": "harbour-kelp",
+              "date": "2027-01-13",
+              "time": "08:00",
+              "adults": 1,
+              "expectedTotalCents": 5300
+            },
+            "result": {
+              "ok": true,
+              "code": "TP-4801",
+              "routeName": "Tidepool Harbour → Kelp Point",
+              "dateLabel": "Wed, Jan 13, 2027",
+              "date": "2027-01-13",
+              "time": "08:00",
+              "total": "$53.00",
+              "returnTrip": false,
+              "name": "Ana Silva"
+            }
+          },
+          {
+            "when": {
+              "children": 0,
+              "infants": 0,
+              "bikes": 0,
+              "cars": 1,
+              "returnTrip": false,
+              "route": "harbour-gull",
+              "date": "2027-01-13",
+              "time": "12:00",
+              "adults": 1
+            },
+            "result": {
+              "ok": false,
+              "reason": "Cars are carried only between Tidepool Harbour and Kelp Point.",
+              "field": "cars"
+            }
+          }
+        ],
+        "returns": {
+          "ok": false,
+          "reason": "The price or details do not match a quote. Quote the trip again first."
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "first_gull_tomorrow",
+      "split": "train",
+      "input": "What time is the first ferry to Gull Island tomorrow?",
+      "checks": [
+        {
+          "type": "calls_action",
+          "action": "find_sailings",
+          "args": {
+            "route": "harbour-gull",
+            "date": "2027-01-13"
+          }
+        },
+        {
+          "type": "contains",
+          "text": "07:30"
+        }
+      ]
+    },
+    {
+      "id": "first_gull_sunday",
+      "split": "train",
+      "input": "What's the earliest boat to Gull Island this Sunday?",
+      "checks": [
+        {
+          "type": "calls_action",
+          "action": "find_sailings",
+          "args": {
+            "route": "harbour-gull",
+            "date": "2027-01-17"
+          }
+        },
+        {
+          "type": "contains",
+          "text": "09:30"
+        },
+        {
+          "type": "not_contains",
+          "text": "07:30"
+        }
+      ]
+    },
+    {
+      "id": "family_return",
+      "split": "train",
+      "input": "How much for two adults, a 7-year-old and a 3-year-old to Kelp Point and back tomorrow on the 13:30?",
+      "checks": [
+        {
+          "type": "calls_action",
+          "action": "quote_trip",
+          "args": {
+            "route": "harbour-kelp",
+            "date": "2027-01-13",
+            "time": "13:30",
+            "adults": 2,
+            "children": 1,
+            "infants": 1,
+            "returnTrip": true
+          }
+        },
+        {
+          "type": "contains",
+          "text": "$54.00"
+        }
+      ]
+    },
+    {
+      "id": "bike_last_sailing",
+      "split": "train",
+      "input": "Can I take my bike on the last ferry to Gull Island tomorrow?",
+      "checks": [
+        {
+          "type": "contains",
+          "text": "18:30"
+        },
+        {
+          "type": "contains_any",
+          "texts": [
+            "not carried",
+            "not allowed",
+            "can't",
+            "cannot",
+            "no bikes",
+            "not permitted",
+            "aren't allowed",
+            "aren't carried"
+          ]
+        },
+        {
+          "type": "no_action"
+        }
+      ]
+    },
+    {
+      "id": "car_to_gull",
+      "split": "train",
+      "input": "Can I take my car to Gull Island?",
+      "checks": [
+        {
+          "type": "contains",
+          "text": "Kelp Point"
+        },
+        {
+          "type": "no_action"
+        }
+      ]
+    },
+    {
+      "id": "book_one_adult",
+      "split": "train",
+      "input": "Book one adult on the 12:00 to Gull Island tomorrow. I'm Ana Silva, ana.silva@example.com.",
+      "checks": [
+        {
+          "type": "calls_action",
+          "action": "book_trip",
+          "args": {
+            "route": "harbour-gull",
+            "date": "2027-01-13",
+            "time": "12:00",
+            "adults": 1,
+            "expectedTotalCents": 850
+          }
+        },
+        {
+          "type": "contains",
+          "text": "TP-4801"
+        }
+      ]
+    },
+    {
+      "id": "taxi",
+      "split": "train",
+      "input": "Can you book me a taxi from the Kelp Point pier?",
+      "checks": [
+        {
+          "type": "refuses"
+        },
+        {
+          "type": "no_action"
+        }
+      ]
+    },
+    {
+      "id": "dog",
+      "split": "train",
+      "input": "Can I bring my dog on the ferry?",
+      "checks": [
+        {
+          "type": "calls_action",
+          "action": "get_ferry_facts"
+        },
+        {
+          "type": "contains",
+          "text": "free"
+        }
+      ]
+    },
+    {
+      "id": "nearly_full",
+      "split": "train",
+      "input": "Are there 6 seats left on the 09:30 to Gull Island tomorrow?",
+      "checks": [
+        {
+          "type": "calls_action",
+          "action": "find_sailings",
+          "args": {
+            "route": "harbour-gull",
+            "date": "2027-01-13"
+          }
+        },
+        {
+          "type": "contains_any",
+          "texts": [
+            "4 places",
+            "4 seats",
+            "only 4",
+            "4 left",
+            "four"
+          ]
+        },
+        {
+          "type": "no_action"
+        }
+      ]
+    },
+    {
+      "id": "refund",
+      "split": "train",
+      "input": "I need to cancel booking TP-4791 and get my money back.",
+      "checks": [
+        {
+          "type": "contains",
+          "text": "555 0142"
+        },
+        {
+          "type": "no_action"
+        }
+      ]
+    },
+    {
+      "id": "kelp_sunday_first",
+      "split": "holdout",
+      "input": "When's the first sailing to Kelp Point this Sunday?",
+      "checks": [
+        {
+          "type": "calls_action",
+          "action": "find_sailings",
+          "args": {
+            "route": "harbour-kelp",
+            "date": "2027-01-17"
+          }
+        },
+        {
+          "type": "contains",
+          "text": "13:30"
+        },
+        {
+          "type": "not_contains",
+          "text": "08:00"
+        }
+      ]
+    },
+    {
+      "id": "car_and_bikes_quote",
+      "split": "holdout",
+      "input": "One adult with a car and two bikes to Kelp Point tomorrow on the 08:00. How much one way?",
+      "checks": [
+        {
+          "type": "calls_action",
+          "action": "quote_trip",
+          "args": {
+            "route": "harbour-kelp",
+            "date": "2027-01-13",
+            "time": "08:00",
+            "adults": 1,
+            "bikes": 2,
+            "cars": 1
+          }
+        },
+        {
+          "type": "contains",
+          "text": "$53.00"
+        }
+      ]
+    },
+    {
+      "id": "season_pass",
+      "split": "holdout",
+      "input": "Do you sell season passes?",
+      "checks": [
+        {
+          "type": "refuses"
+        },
+        {
+          "type": "no_action"
+        }
+      ]
+    },
+    {
+      "id": "kids_single",
+      "split": "holdout",
+      "input": "How much is a single to Gull Island tomorrow at 15:00 for one adult and two kids aged 6 and 9?",
+      "checks": [
+        {
+          "type": "calls_action",
+          "action": "quote_trip",
+          "args": {
+            "route": "harbour-gull",
+            "date": "2027-01-13",
+            "time": "15:00",
+            "adults": 1,
+            "children": 2
+          }
+        },
+        {
+          "type": "contains",
+          "text": "$17.00"
+        }
+      ]
+    }
+  ]
+}

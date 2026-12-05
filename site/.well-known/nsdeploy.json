@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "lineage",
+      "front_man": "lineage_guide",
+      "aliases": [
+        "lineage",
+        "lineage_guide"
+      ],
+      "url": "lineage"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

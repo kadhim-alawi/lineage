@@ -5,12 +5,17 @@
   "description": "Evolve published agent networks for the models visitors bring, with a verifiable lineage record.",
   "type": "module",
   "license": "Apache-2.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "test": "node --test \"tests/unit/*.test.mjs\"",
+    "test": "node --test \"tests/unit/*.test.mjs\" \"peer/tidepool/tests/*.test.mjs\"",
     "build": "node tools/build.mjs",
     "check": "node tools/build.mjs --check",
     "serve": "node tools/serve.mjs",
     "e2e": "node --test \"tests/e2e/*.test.mjs\""
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
   }
 }

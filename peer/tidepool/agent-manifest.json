@@ -1,0 +1,80 @@
+{
+  "brand": "Tidepool Ferries Assistant",
+  "networks": [
+    {
+      "name": "tidepool_ferries",
+      "front_man": "tidepool_assistant",
+      "hocon": "./tidepool_ferries.network.json",
+      "description": "Ask about Tidepool Ferries sailings, fares and rules, and book a trip.",
+      "tags": [
+        "agentified-website",
+        "lineage-demo"
+      ],
+      "sample_queries": [
+        "What time is the first ferry to Gull Island tomorrow?",
+        "How much for two adults and a 7-year-old to Kelp Point and back tomorrow on the 13:30?",
+        "Can I take my bike on the last ferry to Gull Island tomorrow?",
+        "Book one adult on the 12:00 to Gull Island tomorrow. I'm Ana Silva, ana.silva@example.com.",
+        "Can you book me a taxi from the Kelp Point pier?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "tidepool_ferries",
+    "front_man": "tidepool_assistant",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#0b5563"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "tidepool_ferries",
+        "front_man": "tidepool_assistant",
+        "aliases": [
+          "tidepool_ferries",
+          "tidepool_assistant"
+        ],
+        "url": "tidepool_ferries"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_ferry_facts",
+      "find_sailings",
+      "quote_trip",
+      "book_trip"
+    ]
+  }
+}

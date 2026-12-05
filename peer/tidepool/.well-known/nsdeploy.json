@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "tidepool_ferries",
+      "front_man": "tidepool_assistant",
+      "aliases": [
+        "tidepool_ferries",
+        "tidepool_assistant"
+      ],
+      "url": "tidepool_ferries"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

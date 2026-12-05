@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; frame-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; require-trusted-types-for 'script'; trusted-types agentify-website">
+  <meta name="referrer" content="no-referrer">
+  <title>Lineage</title>
+  <meta name="description" content="Load any published agent network, test it on your own model, and evolve a better descendant that can do nothing new: capability-gated, measured, and exported with a verifiable lineage record.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%233b2f80'/%3E%3Cpath d='M16 6v8M16 14l-7 6M16 14l7 6M9 20v6M23 20v6' stroke='%23fff' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="site.js"></script>
+  <script type="module" src="lab/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the lab</a>
+  <header class="top">
+    <div class="wrap">
+      <p class="brand">Lineage</p>
+      <p class="tagline">Evolve a published agent network on your own model. Never give it new powers.</p>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <h1>Make any agent network better, provably no more powerful</h1>
+    <p class="lead">Paste the URL of an agent network another site publishes. Lineage writes or loads a test suite, measures the network on your model with every site action stubbed, then breeds descendants that change only instructions and descriptions. A capability gate rejects any child that could reach something its parent could not. You get the best descendant as a drop-in <code>.network.json</code>, with a lineage record anyone can check.</p>
+    <ul class="pillars">
+      <li><strong>Your model, your budget.</strong> Every run goes to the AI provider you choose with your key, under a hard token budget you set.</li>
+      <li><strong>Nothing real happens.</strong> Bookings, payments and messages are stubs inside the test harness. Lineage contacts the target site only to read its public files, and only after you allow it.</li>
+      <li><strong>Honest scores.</strong> Checks are decided by code from the run's trace. Held-out cases are never shown to the agents that propose changes.</li>
+    </ul>
+
+    <div id="lab" class="lab" aria-label="Lineage lab">
+      <p>Loading the lab…</p>
+      <noscript>The lab needs JavaScript. The public files of Lineage's own network are still readable: <a href="lineage.network.json">lineage.network.json</a>.</noscript>
+    </div>
+
+    <section id="assistant" class="assistant card" aria-labelledby="assistant-heading">
+      <h2 id="assistant-heading">Ask Lineage</h2>
+      <p>The assistant can explain the lab, lint a network you paste, load a target and start runs for you. Measuring and evolving ask for your confirmation first, with the token estimate.</p>
+      <p class="assistant-note">Your messages and the lab's state go to the LLM provider you choose in the settings below. Your key stays in this browser and is never written into a test, a trace or an export.</p>
+      <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. The lab needs it for model settings.</p>
+      <div id="agent-app">
+        <div data-ns-slot="header"></div>
+        <div class="assistant-panels">
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+        </div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="formats-heading">
+      <h2 id="formats-heading">Open formats</h2>
+      <p>Lineage's own agent network is published like any other: <a href="agent-manifest.json">agent-manifest.json</a>, <a href="lineage.network.json">lineage.network.json</a>. Other sites' agents may call its <code>lint_network</code> and <code>get_lineage_formats</code> bridge actions. Suites (<code>&lt;network&gt;.suite.json</code>) and lineage records (<code>.lineage.json</code>) are plain JSON, specified in the <a href="https://github.com/kadhim-alawi/lineage">repository</a>.</p>
+    </section>
+  </main>
+  <footer class="wrap foot">
+    <p>Lineage is open source under the Apache License 2.0. It is built on the reference runtime of the Worldwide Agentic Web specification.</p>
+  </footer>
+</body>
+</html>

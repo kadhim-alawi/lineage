@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tidepool Ferries</title>
+  <meta name="description" content="Timetables, fares and bookings for Tidepool Ferries, a fictional demo ferry line used by Lineage.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b5563'/%3E%3Cpath d='M5 20h22l-3 5H8z' fill='%23fff'/%3E%3Cpath d='M11 19V9l9 10z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <p class="brand">Tidepool Ferries</p>
+      <p class="demo-note">A fictional ferry line, made as a demo site for <a href="https://github.com/kadhim-alawi/lineage">Lineage</a>. Bookings stay in this browser tab.</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <h1>Ferries to Gull Island and Kelp Point</h1>
+    <p class="lead">Daily sailings from Tidepool Harbour. Check times, work out a fare and book online.</p>
+
+    <section aria-labelledby="tt-heading" class="card">
+      <h2 id="tt-heading">Timetable</h2>
+      <form id="tt-form" class="row">
+        <label>Route <select id="tt-route"></select></label>
+        <label>Date <input id="tt-date" type="date" required></label>
+        <button type="submit">Show sailings</button>
+      </form>
+      <p id="tt-message" role="status"></p>
+      <table>
+        <thead><tr><th scope="col">Departs</th><th scope="col">Places left</th><th scope="col">Bikes</th><th scope="col">Car spaces</th></tr></thead>
+        <tbody id="tt-body"></tbody>
+      </table>
+    </section>
+
+    <section aria-labelledby="bk-heading" class="card">
+      <h2 id="bk-heading">Book a sailing</h2>
+      <form id="bk-form" class="grid">
+        <label>Route <select id="bk-route"></select></label>
+        <label>Date <input id="bk-date" type="date" required></label>
+        <label>Time (HH:MM) <input id="bk-time" inputmode="numeric" placeholder="09:30" required maxlength="5"></label>
+        <label>Adults <input id="bk-adults" type="number" min="1" max="20" value="1"></label>
+        <label>Children 5–15 <input id="bk-children" type="number" min="0" max="20" value="0"></label>
+        <label>Under 5 <input id="bk-infants" type="number" min="0" max="20" value="0"></label>
+        <label>Bikes <input id="bk-bikes" type="number" min="0" max="20" value="0"></label>
+        <label>Cars <input id="bk-cars" type="number" min="0" max="2" value="0"></label>
+        <label class="check"><input id="bk-return" type="checkbox"> Return the same day</label>
+        <label>Lead passenger <input id="bk-name" autocomplete="name" maxlength="80" required></label>
+        <label>Email for tickets <input id="bk-email" type="email" autocomplete="email" maxlength="120" required></label>
+        <p id="bk-quote" class="quote" role="status"></p>
+        <button type="submit">Book and pay on board</button>
+      </form>
+      <p id="bk-message" role="alert"></p>
+      <p id="bk-receipt" class="receipt" role="status" hidden></p>
+    </section>
+
+    <section aria-labelledby="rules-heading" class="card">
+      <h2 id="rules-heading">Fares and rules</h2>
+      <p>One way: Gull Island $8.50, Kelp Point $12.00 per adult.</p>
+      <ul id="rules-list"></ul>
+      <p id="not-offered"></p>
+      <p id="contact"></p>
+    </section>
+
+    <section id="assistant" class="assistant card" aria-labelledby="assistant-heading">
+      <h2 id="assistant-heading">Ask Tidepool Ferries</h2>
+      <p>The assistant can check sailings and fares, explain the rules and book a trip for you.</p>
+      <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+      <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+      <div id="agent-app">
+        <div data-ns-slot="header"></div>
+        <div class="assistant-panels">
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+        </div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
