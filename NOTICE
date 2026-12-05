@@ -1,0 +1,8 @@
+Lineage
+Copyright 2026 Kadhim Alawi
+
+This product includes software from the agentic-web project
+(https://github.com/cognizant-ai-labs/agentic-web), licensed under the Apache License 2.0:
+the browser runtime in site/runtime/ and peer/tidepool/runtime/ (itself derived from nsdeploy,
+https://github.com/cognizant-ai-lab/nsdeploy), and the agentify-website skill in
+vendor/agentify-website/. These copies are unchanged.

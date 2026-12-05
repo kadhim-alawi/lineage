@@ -1,0 +1,1 @@
+Vendored from https://github.com/cognizant-ai-labs/agentic-web at commit ffae6f28aeb936b8ed05708c0b88a411736d1f34 on 2026-12-05. Apache 2.0. Unchanged. The runtime copies live in site/runtime and peer/tidepool/runtime.
