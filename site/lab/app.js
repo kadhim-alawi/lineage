@@ -1,7 +1,8 @@
-// Starts the lab on the page: loads Lineage's own network (for its proposer agents),
-// connects to the visitor's model through the runtime's AI settings, and mounts the UI.
+// Starts the page: the views, the lab, and the assistant drawer. The visitor's model comes
+// from the runtime's AI settings, which site.js boots.
 import { Lab } from "./lab.js";
 import { LabView } from "./ui.js";
+import { VerifyView } from "./verify-view.js";
 import { LlmClient } from "../runtime/llm.js";
 import { TraceBus } from "../runtime/trace.js";
 
@@ -12,11 +13,11 @@ import { TraceBus } from "../runtime/trace.js";
 export function demoTargets(loc = globalThis.location) {
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(loc.hostname);
   const configured = globalThis.document?.querySelector('meta[name="lineage-demo-target"]')?.content;
-  const tidepool = configured || (local ? `http://${loc.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1"}:8081/tidepool_ferries` : null);
-  const self = new URL("./lineage", new URL("../", import.meta.url)).href;
+  const port = Number(loc.port) ? Number(loc.port) + 1 : 8081;
+  const tidepool = configured || (local ? `http://${loc.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1"}:${port}/tidepool_ferries` : null);
   return [
-    ...(tidepool ? [{ label: "Tidepool Ferries (demo site)", url: tidepool }] : []),
-    { label: "Lineage's own network", url: self },
+    ...(tidepool ? [{ label: "the demo ferry site", url: tidepool, practice: true }] : []),
+    { label: "Lineage's own network", url: new URL("./lineage", new URL("../", import.meta.url)).href },
   ];
 }
 
@@ -27,11 +28,11 @@ export function demoTargets(loc = globalThis.location) {
  * :return: {ready, reason} or {ready, client, modelName, routerHost, secrets}.
  */
 function modelSource() {
-  const engine = globalThis.__lineageEngine;
-  if (!engine?.top?.llm) return { ready: false, reason: "The AI runtime has not loaded yet. If this persists, reload the page." };
+  const engine = globalThis.__nsweb?.engine;
+  if (!engine?.top?.llm) return { ready: false, reason: "The AI runtime has not loaded yet." };
   const llm = engine.top.llm;
   const needsKey = !engine.mockLLM && !engine.publisherFundedLLM && (!engine.byokKey || engine.byokKey === "demo");
-  if (needsKey) return { ready: false, reason: "Add your AI provider key in “AI model settings” (in the assistant panel), then select Save and start." };
+  if (needsKey) return { ready: false, reason: "Add your AI provider key in Model settings first." };
   const modelName = engine.modelOverride || engine.callerModel();
   const client = new LlmClient({ baseUrl: llm.baseUrl, apiKey: llm.apiKey, trace: new TraceBus(), mock: llm.mock, publisherFunded: llm.publisherFunded });
   let routerHost = llm.baseUrl;
@@ -39,33 +40,95 @@ function modelSource() {
   return { ready: true, client, modelName, routerHost, secrets: engine.byokKey ? [engine.byokKey] : [] };
 }
 
+/** The assistant drawer: the chat, and the model settings the lab uses too. */
+class Drawer {
+  constructor() {
+    this.el = document.querySelector("#assistant");
+    this.buttons = [document.querySelector("#open-settings"), document.querySelector("#open-assistant")];
+    this.buttons[0].addEventListener("click", () => this.settings());
+    this.buttons[1].addEventListener("click", () => (this.el.hidden ? this.chat() : this.close()));
+    document.querySelector("#close-assistant").addEventListener("click", () => this.close());
+    this.el.addEventListener("keydown", (event) => { if (event.key === "Escape") this.close(); });
+  }
+
+  open(from) {
+    this.from = from;
+    this.el.hidden = false;
+    for (const b of this.buttons) b.setAttribute("aria-expanded", "true");
+  }
+
+  chat() {
+    this.open(this.buttons[1]);
+    document.querySelector("#ns-input")?.focus();
+  }
+
+  settings() {
+    this.open(this.buttons[0]);
+    const panel = document.querySelector("#agent-app .ns-settings");
+    if (panel) panel.open = true;
+    this.el.scrollTop = 0;
+    document.querySelector("#ns-key")?.focus();
+  }
+
+  close() {
+    this.el.hidden = true;
+    for (const b of this.buttons) b.setAttribute("aria-expanded", "false");
+    this.from?.focus();
+  }
+}
+
+/** Show one view for the address's "#…", so each view has a link and Back works. */
+function route() {
+  const name = location.hash.slice(1).split("?")[0] || "lab";
+  const views = [...document.querySelectorAll("[data-view]")];
+  if (!views.some((v) => v.dataset.view === name)) return false;
+  const changed = views.some((v) => v.dataset.view !== name && !v.hidden);
+  for (const view of views) view.hidden = view.dataset.view !== name;
+  for (const link of document.querySelectorAll(".bar nav a")) {
+    if (link.hash === `#${name}`) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+  }
+  if (changed) window.scrollTo(0, 0);
+  return changed;
+}
+
 async function start() {
-  const mount = document.querySelector("#lab");
   let lineageConfig = null;
   try {
-    const response = await fetch(new URL("../lineage.network.json", import.meta.url), { cache: "no-store" });
-    lineageConfig = await response.json();
+    lineageConfig = await (await fetch(new URL("../lineage.network.json", import.meta.url), { cache: "no-store" })).json();
   } catch (error) {
     console.error("Could not load Lineage's own network", error);
   }
-  const view = new LabView(mount);
-  const lab = new Lab({
-    lineageConfig,
-    modelSource,
-    consent: (info) => view.askConsent(info),
-    storage: globalThis.sessionStorage,
-  });
+  const drawer = new Drawer();
+  const openModel = () => drawer.settings();
+  const view = new LabView(document.querySelector("#lab"), document.querySelector("#target-slot"), { hero: document.querySelector("#hero"), openModel });
+  const tabStore = globalThis.sessionStorage;
+  const lab = new Lab({ lineageConfig, modelSource, consent: (info) => view.askConsent(info), storage: tabStore, archive: globalThis.localStorage });
   Lab.current = lab;
   view.attach(lab, demoTargets());
+  const verify = new VerifyView(document.querySelector("#view-verify"), lab, { openModel });
+  view.onVerify = async (bundle) => { location.hash = "#verify"; await verify.open(bundle); };
+
+  route();
+  window.addEventListener("hashchange", () => {
+    if (!route()) return;
+    if (!document.querySelector("#view-verify").hidden) verify.render();
+    document.querySelector("#main").focus({ preventScroll: true });
+  });
+
+  const settings = document.querySelector("#open-settings");
   const sync = () => {
-    // site.js keeps the booted engine on AssistantMount; it lives on window via __nsweb too.
-    globalThis.__lineageEngine = globalThis.__nsweb?.engine || null;
+    const model = modelSource();
+    settings.textContent = model.ready ? model.modelName : "Set up model";
+    settings.setAttribute("aria-label", model.ready ? `Model settings. Using ${model.modelName}` : "Set up model");
+    settings.title = model.ready ? `${model.modelName} at ${model.routerHost}` : "Choose an AI provider and add your key";
     view.render();
   };
   window.addEventListener("lineage:runtime-ready", sync);
   sync();
-  const restored = lab.restored();
-  if (restored?.url) view.prefill(restored.url);
+  // A link may fill in a network, but only the visitor can load it.
+  const wanted = new URLSearchParams(location.search).get("target");
+  if (wanted) view.prefill(wanted);
+  else await lab.restore().catch(() => {});
 }
 
 await start();

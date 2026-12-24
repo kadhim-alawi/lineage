@@ -25,7 +25,7 @@ here" (see "External capabilities" below).
 
 ## How many agents
 
-Start with **one front agent** that owns every `website_*` tool. Add another agent only
+Start with **one front agent** that lists every `website_*` tool. Add another agent only
 when it passes at least one of these tests:
 
 1. **Separate knowledge.** It needs a large body of reference text (policies, a manual, a
@@ -34,6 +34,9 @@ when it passes at least one of these tests:
 3. **Separate workflow.** It runs a multi-step process with its own rules (for example a
    returns flow with eligibility checks), and mixing those rules into the front agent
    would make its instructions confusing.
+4. **Separate permissions.** It owns the actions that cannot be undone, such as booking
+   and cancelling. The agent that talks to the visitor then cannot run them by mistake,
+   and the agent that can has short, focused instructions.
 
 Splitting by business department ("menu", "ordering", "delivery") is not a reason on
 its own. Each delegation adds at least one model call for the specialist, plus one more
@@ -41,10 +44,79 @@ for each tool the specialist uses. The specialist also cannot see the conversati
 the top front agent gets the chat history (`runtime/runner.js`, `runAgentManual`), so a
 specialist sees only the `request` text it is sent. Most small sites need one or two agents.
 
-Runtime limit: the patched runtime offers **every** `website_*` tool to **every** agent
-(`runtime/runner.js`, `buildToolTable`). A specialist is therefore scoped only by its
-instructions. Tell each agent which tools are its job, and keep write and irreversible
-tools with the front agent unless there is a clear reason not to.
+### Splitting off the actions that cannot be undone
+
+The guesthouse and tour examples do this. On the guesthouse, the front agent keeps the
+reads, the booking form and the partner calls, and `tidewhistle_bookings` alone can book
+or cancel. On the tour site, `tours_basket` changes and reserves the basket, and
+`tours_reservations` cancels.
+
+What it cost on the guesthouse, with `alibaba/qwen3.8-flash`, averaged over three runs
+of each question:
+
+| Turn | One agent | Front agent + bookings agent |
+| --- | --- | --- |
+| Book, with every detail in one message | 21 s, 26k prompt tokens | 35 s, 30k |
+| Book, after asking about the room in an earlier message | 29 s, 28k | 39 s, 30k |
+| Cancel | 14 s, 14k | 18 s, 17k |
+| Questions that only read | | about the same time, with about 10% fewer tokens |
+
+Every booking and cancellation was right both ways, including the booking whose details
+came over two messages. The tour site showed the same pattern: adding a trip to the
+basket took 30 s instead of 18 s, cancelling 11 s instead of 8 s, and reads took the
+same time. If speed matters more than keeping the actions apart, keep one agent.
+
+To split well:
+
+- Give the specialist the actions that cannot be undone and the reads they need. Keep a
+  read the visitor often asks for on its own, such as what cancelling would cost, on the
+  front agent too.
+- Tell the front agent to ask the visitor for anything missing, then hand over at once,
+  with every detail in one request. A front agent that reads first makes the specialist
+  read the same things again.
+- Tell the specialist that it cannot see the chat or ask the visitor, and that when a
+  detail is missing it changes nothing and says what is missing.
+- Put the rules for reading tool results in their own replacement string, so every agent
+  gets them.
+- Keep an action that the bridge shares only with partner sites, such as the tour site's
+  `book_departure`, on the front agent, so a partner's call takes no extra hop. When a
+  partner calls, the front agent still lists the specialists, but they get only the
+  shared actions they list, never the page's own. Tell the front agent to answer a
+  partner with the shared action, not with the specialists. Do not say the specialists
+  "work only on this site's own page": a front agent once read that as a reason to send
+  the visitor to the page instead of asking the specialist.
+
+### Each agent's website actions
+
+An agent gets only the website actions its own `tools` list names (`runtime/runner.js`,
+`buildToolTable`). The site's toolbox has one tool per action in `actions.agentTools`,
+called `website_<action>`. List it by name in the `tools` of each agent that calls it,
+as an agent lists a neuro-san toolbox tool:
+
+```hocon
+{ "name": "booking_agent", "tools": ["website_place_booking", "website_cancel_booking"], ... }
+```
+
+- The build adds the toolbox agent for each name, such as
+  `{"name": "website_place_booking", "toolbox": "website_place_booking"}`, to the network
+  file, as neuro-san does when it loads a network. Do not define them yourself. The
+  model sees the action's own description and schema from `site-actions.js`.
+- In a one-agent network, the front agent lists every website action.
+- An agent's instructions may name only the website actions it lists. Any agent may list
+  none, the front agent too. If the front agent calls partners, it must list the read
+  action that `partner_rules` names.
+- Some agent must list each action in `actions.agentTools`. Otherwise no agent can call
+  it.
+- When another site calls this network, its agents get only the actions
+  `bridge/bridge-actions.js` shares, and only the ones each agent lists.
+- `build_network.mjs --manifest` checks all of this.
+- A network file built before these toolbox agents has none. The runtime then gives each
+  of its agents every action it may call, as older runtimes did. Build again to choose
+  per agent.
+- A site whose copy of `runtime/` is older than toolbox agents cannot call this network:
+  its runtime stops each agent that lists a shared action with "Duplicate website tool".
+  Tell partner sites to copy the current `runtime/` before you publish a network built
+  this way.
 
 ## Delegation without AAOSA
 
@@ -96,7 +168,8 @@ CRUSE guidance (`runtime/cruse.js`, `agentPresentationContext`) and a note on `w
 (`runtime/runner.js`, `runAgent`). Do not repeat that guidance; the template's
 `{cruse_rules}` adds the component shapes and two short rules.
 
-Each model call also sends every `website_*` tool's description and input schema.
+Each model call also sends the description and input schema of every `website_*` tool
+the agent lists.
 `build_network.mjs` does not count them, but the site's test does: it fails when one model
 call sends more than 16,000 characters of system prompt and tool definitions
 (`CALL_BUDGET` in the template's test). In the agentic-web repository's
@@ -137,22 +210,23 @@ result. The template's irreversible action already says this.
 
 Name tools exactly as the model sees them: `website_<action name>`.
 `build_network.mjs --manifest` checks that every `website_*` name in the instructions is
-listed in `actions.agentTools`.
+listed in `actions.agentTools` and in that agent's `tools`.
 
 ## When to call each tool
 
 Put each tool's rules in its `description` in `site-actions.js`, not in the instructions:
 when to call it, what to ask the visitor first, and which read to call first in the same
-turn. The model reads each description with its tool. A network that another agent site
-runs has no `website_*` tools, so it then gets none of these rules either. The template's
+turn. The model reads each description with its tool. When another agent site runs this
+network, its agents get only the actions its bridge shares, so they get only those
+tools' rules. The template's
 descriptions show the three kinds: a read says when to call it and to call it again in
 each turn that needs it, a write says to call it only when the visitor asks, and an
 irreversible action says what to ask for and what to read first.
 
 Do not list the tools in the front agent's instructions. The model already gets each tool
-with its description. When another agent site runs this network, the agents get no
-`website_*` tools, and tool names in the instructions can lead the model to call tools
-it does not have.
+with its description. When another agent site runs this network, the agents get only
+the actions its bridge shares, and tool names in the instructions can lead the model to
+call tools it does not have.
 
 Partner lines stay in the instructions. The runtime writes each partner tool's
 description itself (`runtime/runner.js`, `buildToolTable`), so the "How to work" line is
@@ -173,7 +247,7 @@ the only place to say what to ask a partner.
   the MCP server's origin in `allowed_peers`: with the closed policy, the runtime refuses
   every other origin this network asks for.
 - **Python or toolbox tools** (`web_fetch`, `class`, `toolbox`) do not run in a static
-  bundle. The build fails on them.
+  bundle, except the site's own `website_*` actions. The build fails on them.
 
 ## Sample queries
 

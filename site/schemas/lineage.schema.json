@@ -1,0 +1,485 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kadhim-alawi.github.io/lineage/schemas/lineage.schema.json",
+  "title": "Lineage record, version 1",
+  "description": "Published next to a network as <network>.lineage.json. Hashes are SHA-256 over canonical JSON: keys sorted, no whitespace.",
+  "type": "object",
+  "required": [
+    "lineage_version",
+    "parent",
+    "child",
+    "suite",
+    "model",
+    "operators",
+    "capability_gate",
+    "results",
+    "per_case"
+  ],
+  "properties": {
+    "lineage_version": {
+      "const": 1
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tool": {
+      "type": "string"
+    },
+    "parent": {
+      "type": "object",
+      "required": [
+        "network",
+        "sha256"
+      ],
+      "properties": {
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "network": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "child": {
+      "type": "object",
+      "required": [
+        "network",
+        "sha256"
+      ],
+      "properties": {
+        "network": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "same_as_parent": {
+          "type": "boolean"
+        }
+      }
+    },
+    "suite": {
+      "type": "object",
+      "required": [
+        "name",
+        "sha256"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "train_cases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "holdout_cases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mode": {
+          "enum": [
+            "home",
+            "peer"
+          ]
+        }
+      }
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "proposer_model": {
+      "type": "string"
+    },
+    "router_host": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "simulated": {
+      "type": "boolean",
+      "description": "True when a simulation answered instead of an AI model. Its scores mean nothing about real models."
+    },
+    "evolution": {
+      "type": "object"
+    },
+    "operators": {
+      "type": "array",
+      "description": "The edits from parent to child, in order. Applying each one gives a network with the sha256 beside it.",
+      "items": {
+        "type": "object",
+        "required": [
+          "edits",
+          "sha256"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "operator": {
+            "enum": [
+              "mutate",
+              "recombine",
+              "prune"
+            ]
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "op"
+              ]
+            }
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    "capability_gate": {
+      "type": "object",
+      "required": [
+        "passed",
+        "violations"
+      ],
+      "properties": {
+        "passed": {
+          "type": "boolean"
+        },
+        "violations": {
+          "type": "array"
+        },
+        "surface": {
+          "type": "object"
+        },
+        "dropped_safety_lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "results": {
+      "type": "object",
+      "required": [
+        "parent",
+        "child"
+      ],
+      "properties": {
+        "parent": {
+          "type": "object",
+          "properties": {
+            "train": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "pass_rate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "pass_rate_ci95": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "passed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "runs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tokens_per_case": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "holdout": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "pass_rate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "pass_rate_ci95": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "passed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "runs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tokens_per_case": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "child": {
+          "type": "object",
+          "properties": {
+            "train": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "pass_rate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "pass_rate_ci95": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "passed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "runs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tokens_per_case": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "holdout": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "pass_rate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "pass_rate_ci95": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "passed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "runs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tokens_per_case": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "holdout_comparison": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "cases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "difference": {
+          "type": "number"
+        },
+        "ci95": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "p_value": {
+          "type": "number"
+        },
+        "verdict": {
+          "enum": [
+            "better",
+            "likely_better",
+            "no_clear_difference",
+            "worse"
+          ]
+        },
+        "method": {
+          "type": "string"
+        }
+      }
+    },
+    "per_case": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "split"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "split": {
+            "enum": [
+              "train",
+              "holdout"
+            ]
+          },
+          "parent": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "passed",
+              "runs"
+            ],
+            "properties": {
+              "passed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "runs": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "child": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "passed",
+              "runs"
+            ],
+            "properties": {
+              "passed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "runs": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "tested_model_entry": {
+      "type": "object"
+    },
+    "note": {
+      "type": "string"
+    }
+  }
+}

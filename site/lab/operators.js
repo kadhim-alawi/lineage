@@ -79,6 +79,7 @@ function removeAgent(config, name) {
   const removed = agentByName(config, name);
   const front = (config.tools || []).find((agent) => agent.instructions && !agent.class && !agent.toolbox);
   if (front && front.name === name) throw new EditError("The front agent cannot be removed.");
+  if (removed.toolbox || removed.class) throw new EditError(`"${name}" is a tool, not an agent. Use set_tools to stop an agent calling it.`);
   config.tools = config.tools.filter((agent) => agent !== removed);
   for (const agent of config.tools) {
     if (!Array.isArray(agent.tools) || !agent.tools.includes(name)) continue;
@@ -159,8 +160,34 @@ export function applyEdits(parent, edits) {
 }
 
 /**
+ * Mix two versions of a text: walk their line diff, and for each changed passage keep the
+ * first version or take the second.
+ */
+function mixLines(first, second, random) {
+  const out = [];
+  let hunk = [];
+  const flush = () => {
+    if (!hunk.length) return;
+    // A passage that only adds lines is mixed line by line; a rewrite is taken whole.
+    const rewrite = hunk.some((line) => line.type === "del");
+    const whole = random() < 0.5;
+    for (const line of hunk) {
+      const take = rewrite ? whole : random() < 0.5;
+      if ((line.type === "add") === take) out.push(line.text);
+    }
+    hunk = [];
+  };
+  for (const line of lineDiff(first, second)) {
+    if (line.type === "same") { flush(); out.push(line.text); } else hunk.push(line);
+  }
+  flush();
+  return out.join("\n");
+}
+
+/**
  * Recombine two parents of the same lineage: for each agent and each replacement string,
- * take the text from one parent or the other. Structure (agents, tools) comes from the
+ * mix the two texts. Instructions are mixed line by line, so a child can hold one rule from
+ * each parent. Structure (agents, tools) comes from the
  * first parent, so the child stays inside its surface.
  *
  * :param first: The first parent's raw config (structure donor).
@@ -175,9 +202,12 @@ export function crossoverEdits(first, second, random) {
   for (const agent of first.tools || []) {
     const other = secondAgents.get(agent.name);
     if (!other) continue;
-    if (other.instructions !== agent.instructions && typeof other.instructions === "string" && random() < 0.5) {
-      edits.push({ op: "set_instructions", agent: agent.name, text: other.instructions });
-      picks[`${agent.name}.instructions`] = "second";
+    if (other.instructions !== agent.instructions && typeof other.instructions === "string") {
+      const text = mixLines(agent.instructions || "", other.instructions, random);
+      if (text !== agent.instructions) {
+        edits.push({ op: "set_instructions", agent: agent.name, text });
+        picks[`${agent.name}.instructions`] = "second";
+      }
     }
     const otherDescription = other.function?.description;
     if (typeof otherDescription === "string" && otherDescription !== agent.function?.description && random() < 0.5) {
@@ -227,6 +257,8 @@ export function lineDiff(before, after) {
   return out;
 }
 
+const toolText = (ref) => (typeof ref === "string" ? ref : JSON.stringify(ref));
+
 /**
  * Every text difference between two configs, agent by agent, for the results view.
  *
@@ -242,6 +274,7 @@ export function textChanges(parent, child) {
     if (!next) { changes.push({ path: `${agent.name}`, before: "(agent)", after: "(removed)" }); continue; }
     if ((agent.instructions || "") !== (next.instructions || "")) changes.push({ path: `${agent.name}.instructions`, before: agent.instructions || "", after: next.instructions || "" });
     if ((agent.function?.description || "") !== (next.function?.description || "")) changes.push({ path: `${agent.name}.function.description`, before: agent.function?.description || "", after: next.function?.description || "" });
+    if (JSON.stringify(agent.tools || []) !== JSON.stringify(next.tools || [])) changes.push({ path: `${agent.name}.tools`, before: (agent.tools || []).map(toolText).join("\n"), after: (next.tools || []).map(toolText).join("\n") });
     const props = agent.function?.parameters?.properties || {};
     for (const [param, schema] of Object.entries(props)) {
       const after = next.function?.parameters?.properties?.[param]?.description;

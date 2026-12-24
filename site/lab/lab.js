@@ -6,15 +6,25 @@ import { loadTarget, LoadError } from "./loader.js";
 import { validateSuite, casesFor } from "./suite.js";
 import { runCase } from "./harness.js";
 import { evolve, evaluateOnce, scoreHoldout, summarizeTrials, publicView, DEFAULT_PARAMS } from "./evolve.js";
-import { buildRecord, recordText, redact } from "./record.js";
+import { buildRecord, recordText, redact, verifyRecord } from "./record.js";
 import { AgentProposer } from "./proposer.js";
 import { Budget } from "./meter.js";
+import { PracticeModel, PRACTICE_MODEL, PRACTICE_NETWORK } from "./practice.js";
 import { lintNetwork } from "./lint.js";
 import { capabilitySurface, surfaceSummary } from "./gate.js";
 import { textChanges } from "./operators.js";
 import { hashJson } from "./canonical.js";
 
-const SESSION_KEY = "lineage-lab-v1";
+const SESSION_KEY = "lineage-lab-v2";
+const HISTORY_KEY = "lineage-history-v1";
+const HISTORY_KEEP = 5;
+
+/** How hard to search. Each preset fixes the trials too, since they set how sure the result is. */
+export const PRESETS = {
+  quick: { label: "Quick", hint: "A first look. Few trials, so small gains may be noise.", params: { generations: 2, offspring: 2, frontTrials: 2, holdoutTrials: 2 } },
+  standard: { label: "Standard", hint: "The usual choice.", params: { generations: 3, offspring: 3, frontTrials: 2, holdoutTrials: 3 } },
+  thorough: { label: "Thorough", hint: "More candidates and trials, for a result you will publish.", params: { generations: 5, offspring: 4, frontTrials: 3, holdoutTrials: 4 } },
+};
 
 /**
  * Rough tokens for one test case before anything is measured: every model call resends
@@ -35,16 +45,20 @@ export class Lab extends EventTarget {
   /**
    * :param options: lineageConfig (Lineage's own network config), fetchImpl,
    *   modelSource: () => {ready, reason, client, modelName, routerHost, secrets},
+   *   storage: sessionStorage (this tab); archive: localStorage (past runs);
    *   consent: async ({origin, purpose, url}) => "allow" | "decline".
    */
-  constructor({ lineageConfig = null, fetchImpl = globalThis.fetch?.bind(globalThis), modelSource = () => ({ ready: false, reason: "No model is set up." }), consent = null, storage = null } = {}) {
+  constructor({ lineageConfig = null, fetchImpl = globalThis.fetch?.bind(globalThis), modelSource = () => ({ ready: false, reason: "No model is set up." }), consent = null, storage = null, archive = null, practiceDelayMs = 90 } = {}) {
     super();
     this.lineageConfig = lineageConfig;
     this.fetchImpl = fetchImpl;
     this.modelSource = modelSource;
     this.consent = consent;
     this.storage = storage;
-    this.approvedOrigins = new Set();
+    this.archive = archive;
+    this.practiceDelayMs = practiceDelayMs;
+    // Consent lasts for this tab, across the reload that saving AI settings causes.
+    this.approvedOrigins = new Set(this.restored()?.approved || []);
     this.abort = null;
     this.state = {
       phase: "start", // start | loaded | measuring | measured | evolving | done
@@ -63,8 +77,14 @@ export class Lab extends EventTarget {
       holdout: null,
       record: null,
       budget: null,
-      params: { ...DEFAULT_PARAMS, generations: 4, offspring: 4, frontTrials: 2, holdoutTrials: 2 },
-      budgetTokens: 400_000,
+      progress: null, // {stage, id, trial, done, total}
+      practice: false, // the current or last run used the practice model
+      startedAt: null,
+      preset: "standard",
+      params: { ...DEFAULT_PARAMS, ...PRESETS.standard.params },
+      budgetTokens: null, // null: use suggestedBudget()
+      price: null, // {input, output} in dollars per million tokens
+      proposerModel: "",
     };
   }
 
@@ -84,12 +104,51 @@ export class Lab extends EventTarget {
   /** Remember the target URL across the reload that saving AI settings causes. */
   persist() {
     try {
-      this.storage?.setItem(SESSION_KEY, JSON.stringify({ url: this.state.target?.url || null, suiteSource: this.state.suiteSource }));
+      const { target, suite, suiteSource, preset, budgetTokens, price, proposerModel } = this.state;
+      const own = suite && !/^published by /.test(suiteSource || "") ? suite : null;
+      this.storage?.setItem(SESSION_KEY, JSON.stringify({ url: target?.url || null, suite: own, suiteSource, approved: [...this.approvedOrigins], preset, budgetTokens, price, proposerModel }));
     } catch { /* storage full or off */ }
   }
 
   restored() {
     try { return JSON.parse(this.storage?.getItem(SESSION_KEY) || "null"); } catch { return null; }
+  }
+
+  /**
+   * Bring back this tab's network, tests and settings after a reload. The visitor already
+   * allowed the site in this tab, so nothing new is contacted.
+   */
+  async restore() {
+    const saved = this.restored();
+    if (!saved) return false;
+    if (PRESETS[saved.preset]) this.setPreset(saved.preset);
+    Object.assign(this.state, { budgetTokens: saved.budgetTokens ?? null, price: saved.price ?? null, proposerModel: saved.proposerModel || "" });
+    if (!saved.url || !this.approvedOrigins.has(new URL(saved.url).origin)) return false;
+    const loaded = await this.loadTarget(saved.url);
+    if (loaded?.ok === false) return false;
+    if (saved.suite) this.setSuite(saved.suite, saved.suiteSource);
+    return true;
+  }
+
+  setPreset(name) {
+    if (!PRESETS[name]) return;
+    this.update({ preset: name, params: { ...this.state.params, ...PRESETS[name].params } });
+    this.persist();
+  }
+
+  /** Change run settings: params, budgetTokens, price or proposerModel. */
+  configure(fields) {
+    this.update(fields);
+    this.persist();
+  }
+
+  /** A budget that lets the chosen search finish, with room for longer answers. */
+  suggestedBudget() {
+    return Math.max(50_000, Math.ceil((this.estimate("evolve").tokens * 1.3) / 50_000) * 50_000);
+  }
+
+  budgetLimit() {
+    return this.state.budgetTokens || this.suggestedBudget();
   }
 
   /**
@@ -166,8 +225,29 @@ export class Lab extends EventTarget {
     return { ok: true, errors: [] };
   }
 
-  /** The visitor's model, or a reason it is not ready. */
-  model() {
+  /** Put the network away and start again. Consent given in this tab stays. */
+  unload() {
+    if (this.state.busy) return;
+    this.update({ target: null, lint: null, suite: null, suiteSource: null, suiteErrors: [], baseline: null, events: [], individuals: [], result: null, holdout: null, record: null, phase: "start", error: null, notice: null });
+    this.persist();
+  }
+
+  /** Whether the practice model can run the loaded network. */
+  get practiceReady() {
+    const { target, suite } = this.state;
+    return Boolean(target && suite && target.name === PRACTICE_NETWORK && this.lineageConfig);
+  }
+
+  /**
+   * The model a run uses: the visitor's, or the built-in simulation for a practice run.
+   *
+   * :raises Error: When there is no model, with what to do about it.
+   */
+  model(practice = false) {
+    if (practice) {
+      if (!this.practiceReady) throw new Error("Practice runs work only with the Tidepool Ferries demo and its tests, because the simulation is written for that site.");
+      return { ready: true, client: new PracticeModel({ seed: this.state.params.seed, delayMs: this.practiceDelayMs }), modelName: PRACTICE_MODEL, routerHost: "none: simulated in this browser", secrets: [] };
+    }
     const source = this.modelSource();
     if (!source.ready) throw new Error(source.reason || "Set up an AI model first, in AI model settings.");
     return source;
@@ -177,7 +257,9 @@ export class Lab extends EventTarget {
    * Tokens one case is expected to take: measured when there is a baseline, else rough.
    */
   tokensPerCase() {
-    const measured = this.state.baseline?.summary?.tokens;
+    const { baseline } = this.state;
+    // The simulation's token counts say little about a real model.
+    const measured = baseline && !baseline.practice ? baseline.summary.tokens : null;
     return Math.max(500, Math.round(measured || roughTokensPerCase(this.state.target?.config || {})));
   }
 
@@ -193,95 +275,133 @@ export class Lab extends EventTarget {
     const train = casesFor(suite, "train").length;
     const holdout = casesFor(suite, "holdout").length;
     const perCase = this.tokensPerCase();
-    if (step === "baseline") return { tokens: train * perCase, runs: train, perCase };
+    if (step === "baseline") { const p = this.state.params; const tokens = train * perCase; return { tokens, runs: train, perCase, seconds: Math.round((train * 6) / p.concurrency), cost: this.costOf(tokens) }; }
     const p = this.state.params;
     const candidates = p.generations * p.offspring;
-    const runs = train * (candidates * p.trials + p.population * Math.max(0, p.frontTrials - 1)) + holdout * p.holdoutTrials * 2;
+    // Every child once, the parent and about two leaders per generation again, then parent
+    // and champion on the held-out cases.
+    const runs = train * (candidates * p.trials + p.frontTrials + Math.min(candidates, p.generations * 2) * Math.max(0, p.frontTrials - 1)) + holdout * p.holdoutTrials * 2;
     const proposals = candidates * 9000;
-    return { tokens: runs * perCase + proposals, runs, perCase, proposals };
+    const tokens = runs * perCase + proposals;
+    const { baseline } = this.state;
+    const perRun = (baseline && !baseline.practice && baseline.summary.latencyMs) || 6000;
+    return { tokens, runs, perCase, proposals, seconds: Math.round((runs * perRun) / 1000 / p.concurrency + candidates * 12), cost: this.costOf(tokens) };
   }
 
-  runner(model, budget) {
+  /** Dollars for a token estimate, when the visitor gave prices. About 95% is input. */
+  costOf(tokens) {
+    const { price } = this.state;
+    return price ? (tokens * (0.95 * price.input + 0.05 * price.output)) / 1e6 : null;
+  }
+
+  /** Show progress without a full render: many cases finish each second in practice. */
+  progress(fields, budget) {
+    this.state.progress = { ...this.state.progress, ...fields };
+    if (budget) this.state.budget = budget.snapshot();
+    this.dispatchEvent(new Event("progress"));
+  }
+
+  runner(model, budget, signal) {
     const target = this.state.target;
     const suite = this.state.suite;
-    return (config, testCase) => runCase({ config, name: target.name, input: testCase.input, suite, model: model.client, modelName: model.modelName, budget, base: target.base });
+    return (config, testCase) => runCase({ config, name: target.name, input: testCase.input, suite, model: model.client, modelName: model.modelName, budget, base: target.base, signal });
   }
 
   /**
-   * Run the train cases once on the parent.
+   * Start a step: check it can run, and set up its budget and Stop button.
    */
-  async measureBaseline({ budgetTokens = this.state.budgetTokens } = {}) {
+  begin(phase, { practice, budgetTokens, clear = {} }) {
     const { target, suite } = this.state;
     if (!target || !suite) throw new Error("Load a network and its tests first.");
-    if (this.state.busy) throw new Error("The lab is busy.");
-    const model = this.model();
-    const budget = new Budget({ maxTokens: budgetTokens });
-    this.update({ busy: true, error: null, phase: "measuring", notice: "Measuring the published network…", budget: budget.snapshot() });
+    if (this.state.busy) throw new Error("The lab is busy with another step. Wait for it, or stop it first.");
+    const model = this.model(practice);
+    const budget = new Budget({ maxTokens: budgetTokens, pricePerMillion: practice ? null : this.state.price });
+    this.abort = new AbortController();
+    this.update({ busy: true, error: null, notice: null, phase, practice, startedAt: Date.now(), budget: budget.snapshot(), progress: { stage: "Starting", id: null, trial: 1, done: 0, total: 0 }, ...clear });
+    return { target, suite, model, budget, signal: this.abort.signal };
+  }
+
+  /**
+   * Run the train cases once on the published network.
+   */
+  async measureBaseline({ budgetTokens = null, practice = false } = {}) {
+    const { target, suite, model, budget, signal } = this.begin("measuring", { practice, budgetTokens: budgetTokens || Math.max(100_000, this.estimate("baseline").tokens * 3) });
     try {
       const trial = await evaluateOnce({
-        config: target.config,
-        suite,
-        split: "train",
-        runCase: async (config, testCase) => {
-          const run = await this.runner(model, budget)(config, testCase);
-          this.update({ budget: budget.snapshot(), notice: `Measured ${testCase.id}…` });
-          return run;
-        },
+        config: target.config, suite, split: "train", concurrency: this.state.params.concurrency,
+        runCase: this.runner(model, budget, signal),
+        onCase: (done, total) => this.progress({ stage: "Testing the published network", id: "c0", done, total }, budget),
       });
-      const baseline = { trial, summary: summarizeTrials([trial]), model: model.modelName, routerHost: model.routerHost, budgetHit: trial.budgetHit };
-      this.update({ busy: false, phase: "measured", baseline, budget: budget.snapshot(), notice: trial.budgetHit ? "The budget ran out before every case ran." : null });
-      return { passRate: baseline.summary.passRate, tokensPerCase: Math.round(baseline.summary.tokens), cases: trial.cases.map((c) => ({ id: c.id, pass: c.pass })) };
+      if (trial.ended?.code === "provider_error") throw new Error(providerText(trial.ended.message));
+      if (!trial.cases.length) throw new Error(trial.ended?.message || "No test case finished.");
+      const baseline = { trial, summary: summarizeTrials([trial]), model: model.modelName, routerHost: model.routerHost, partial: !trial.complete, practice };
+      this.update({ busy: false, phase: "measured", baseline, budget: budget.snapshot(), progress: null, notice: trial.ended ? `${trial.ended.message} ${trial.cases.length} cases finished.` : null });
+      return { simulated: practice, passRate: baseline.summary.passRate, tokensPerCase: Math.round(baseline.summary.tokens), cases: trial.cases.map((c) => ({ id: c.id, pass: c.pass })) };
     } catch (error) {
-      this.update({ phase: "loaded" });
+      this.update({ phase: "loaded", progress: null, budget: budget.snapshot() });
       this.fail(error);
       throw error;
+    } finally {
+      this.abort = null;
     }
   }
 
   /**
    * Evolve the target, then score parent and champion on the held-out cases.
+   *
+   * :param options: budgetTokens, params, and practice (use the built-in simulation).
    */
-  async evolve({ budgetTokens = this.state.budgetTokens, params = {} } = {}) {
-    const { target, suite } = this.state;
-    if (!target || !suite) throw new Error("Load a network and its tests first.");
+  async evolve({ budgetTokens = null, params = {}, practice = false } = {}) {
     if (!this.lineageConfig) throw new Error("Lineage's own network did not load, so it has no agents to propose edits.");
-    if (this.state.busy) throw new Error("The lab is busy.");
-    const model = this.model();
-    const budget = new Budget({ maxTokens: budgetTokens });
     const p = { ...this.state.params, ...params };
-    this.abort = new AbortController();
-    const proposer = new AgentProposer({ lineageConfig: this.lineageConfig, model: model.client, modelName: model.modelName, budget });
-    this.update({ busy: true, error: null, phase: "evolving", events: [], individuals: [], result: null, holdout: null, record: null, notice: "Measuring the parent…", budget: budget.snapshot(), params: p });
-    const runCaseFn = this.runner(model, budget);
+    const { target, suite, model, budget, signal } = this.begin("evolving", {
+      practice,
+      budgetTokens: practice ? Infinity : budgetTokens || this.budgetLimit(),
+      clear: { events: [], individuals: [], result: null, holdout: null, record: null, params: p },
+    });
+    const proposer = new AgentProposer({ lineageConfig: this.lineageConfig, model: model.client, modelName: (!practice && this.state.proposerModel) || model.modelName, budget, signal });
+    const runCaseFn = this.runner(model, budget, signal);
+    const holdoutRuns = casesFor(suite, "holdout").length * p.holdoutTrials * 2;
     try {
       const result = await evolve({
         parent: { config: target.config, name: target.name, url: target.url, hash: target.hash },
         suite,
-        runCase: async (config, testCase) => {
-          const run = await runCaseFn(config, testCase);
-          this.state.budget = budget.snapshot();
-          return run;
-        },
+        runCase: runCaseFn,
         proposer,
         params: p,
-        signal: this.abort.signal,
+        signal,
         onEvent: (event) => {
-          this.state.events = [...this.state.events, event];
-          if (event.individual) {
-            const others = this.state.individuals.filter((i) => i.id !== event.individual.id);
-            this.state.individuals = [...others, event.individual];
+          if (event.type === "progress") return this.progress({ stage: event.id === "c0" ? "Testing the published network" : `Testing ${event.id}`, ...event }, budget);
+          if (event.type === "proposing") return this.progress({ stage: { mutate: "The critic and mutator are writing a change", prune: "The pruner is looking for savings", recombine: "Recombining two candidates" }[event.operator], id: null, done: 0, total: 0 }, budget);
+          if (event.type === "baseline" && Number.isFinite(budget.maxTokens)) {
+            // Keep the held-out tests' share, so evolving can never spend it.
+            budget.hold(Math.min(budget.maxTokens * 0.4, holdoutRuns * event.individual.summary.tokens * 1.5));
           }
-          this.update({ budget: budget.snapshot(), notice: describeEvent(event) });
+          this.state.events = [...this.state.events, event];
+          if (event.individual) this.state.individuals = [...this.state.individuals.filter((i) => i.id !== event.individual.id), event.individual];
+          this.update({ budget: budget.snapshot() });
         },
       });
-      this.update({ notice: "Scoring parent and champion on held-out tests…", individuals: result.individuals.map(publicView) });
-      const holdout = await scoreHoldout({ result, suite, runCase: runCaseFn, trials: p.holdoutTrials });
+      if (result.root.status !== "evaluated") throw new Error(result.stopReason === "provider" ? providerText(result.stopDetail) : result.stopDetail || "Stopped before the published network was measured.");
+      budget.hold(0);
+      this.update({ individuals: result.individuals.map(publicView) });
+      const blocked = ["stopped", "provider"].includes(result.stopReason);
+      const holdout = blocked
+        ? { parent: null, champion: null, comparison: null, ended: null, reason: "The held-out tests did not run, because the run ended early." }
+        : await scoreHoldout({ result, suite, runCase: runCaseFn, trials: p.holdoutTrials, concurrency: p.concurrency, onCase: (side, trial, done, total) => this.progress({ stage: `Held-out tests, ${side === "parent" ? "published network" : "descendant"}`, id: null, trial, done, total }, budget) });
       const secrets = model.secrets || [];
-      const record = await buildRecord({ parent: { url: target.url, name: target.name, config: target.config }, result, holdout, suite, model: model.modelName, routerHost: model.routerHost, secrets });
-      this.update({ busy: false, phase: "done", result, holdout, record, budget: budget.snapshot(), notice: stopText(result.stopReason) });
-      return { stopReason: result.stopReason, record: summarizeRecord(record) };
+      const record = await buildRecord({ parent: { url: target.url, name: target.name, config: target.config }, result, holdout, suite, model: model.modelName, proposerModel: proposer.modelName, routerHost: model.routerHost, simulated: practice, secrets, usage: budget.snapshot() });
+      const trial = result.root.trials[0];
+      this.update({
+        busy: false, phase: "done", result, holdout, record, budget: budget.snapshot(), progress: null,
+        baseline: { trial, summary: result.root.summary, model: model.modelName, routerHost: model.routerHost, practice },
+        notice: stopText(result.stopReason),
+        error: result.stopReason === "provider" ? providerText(result.stopDetail) : null,
+      });
+      this.remember();
+      return { simulated: practice, stopReason: result.stopReason, record: summarizeRecord(record) };
     } catch (error) {
-      this.update({ phase: this.state.baseline ? "measured" : "loaded" });
+      this.update({ phase: this.state.baseline ? "measured" : "loaded", progress: null, budget: budget.snapshot() });
       this.fail(error);
       throw error;
     } finally {
@@ -290,29 +410,124 @@ export class Lab extends EventTarget {
   }
 
   stop() {
-    this.abort?.abort();
-    this.update({ notice: "Stopping after the current test case…" });
+    if (!this.abort) return { ok: false, reason: "Nothing is running." };
+    this.abort.abort();
+    this.update({ notice: "Stopping…" });
+    return { ok: true };
+  }
+
+  /** Everything needed to check a finished run, in one object. */
+  bundle() {
+    const { result, record, target, suite } = this.state;
+    if (!result || !record) throw new Error("Run an evolution first.");
+    const secrets = this.modelSource().secrets || [];
+    return { bundle_version: 1, record, parent: target.config, child: redact(result.champion.config, secrets), suite };
+  }
+
+  /** Keep the last few runs in this browser, so a reload does not lose a paid result. */
+  remember() {
+    try {
+      const list = [{ id: `${Date.now()}`, summary: summarizeRecord(this.state.record), network: this.state.target.name, host: new URL(this.state.target.base).host, at: this.state.record.created_at, bundle: this.bundle() }, ...this.history()].slice(0, HISTORY_KEEP);
+      for (let keep = list.length; keep > 0; keep--) {
+        try { this.archive?.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, keep))); return; } catch { /* full: keep fewer */ }
+      }
+    } catch { /* storage off */ }
+  }
+
+  history() {
+    try { return JSON.parse(this.archive?.getItem(HISTORY_KEY) || "[]"); } catch { return []; }
+  }
+
+  forgetHistory() {
+    try { this.archive?.removeItem(HISTORY_KEY); } catch { /* storage off */ }
+    this.emit();
+  }
+
+  /**
+   * Put a record's parent and child through its held-out tests again.
+   *
+   * :param documents: {record, parent, child, suite}.
+   * :param options: practice: use the built-in simulation.
+   * :return: {parent, child, comparison, model, tokens, cost}.
+   */
+  async remeasure({ record, parent, child, suite }, { practice = false, trials = 2 } = {}) {
+    if (this.state.busy) throw new Error("The lab is busy with another step.");
+    const errors = validateSuite(suite);
+    if (errors.length) throw new Error(`The tests are not valid: ${errors[0]}`);
+    const name = record.parent.network;
+    const model = practice
+      ? { client: new PracticeModel({ seed: 2, delayMs: this.practiceDelayMs }), modelName: PRACTICE_MODEL }
+      : this.model();
+    const cases = casesFor(suite, "holdout").length;
+    if (!cases) throw new Error("The suite has no held-out tests to run.");
+    const budget = new Budget({ maxTokens: practice ? Infinity : cases * trials * 2 * Math.max(roughTokensPerCase(parent), roughTokensPerCase(child)) * 2, pricePerMillion: practice ? null : this.state.price });
+    this.abort = new AbortController();
+    const phase = this.state.phase;
+    this.update({ busy: true, phase: "verifying", practice, startedAt: Date.now(), budget: budget.snapshot(), progress: { stage: "Starting", done: 0, total: 0 } });
+    try {
+      const { signal } = this.abort;
+      const holdout = await scoreHoldout({
+        result: { root: { id: "parent", config: parent }, champion: { id: "child", config: child } },
+        suite, trials, concurrency: this.state.params.concurrency,
+        runCase: (config, testCase) => runCase({ config, name, input: testCase.input, suite, model: model.client, modelName: model.modelName, budget, signal }),
+        onCase: (side, trial, done, total) => this.progress({ stage: `Testing the ${side === "parent" ? "published network" : "descendant"}`, trial, done, total }, budget),
+      });
+      if (!holdout.parent) throw new Error(holdout.ended?.code === "provider_error" ? providerText(holdout.ended.message) : holdout.ended?.message || "The tests did not finish.");
+      return { parent: holdout.parent, child: holdout.champion, comparison: holdout.comparison, model: model.modelName, tokens: budget.total, cost: budget.cost() };
+    } finally {
+      this.abort = null;
+      this.update({ busy: false, phase, progress: null, budget: budget.snapshot() });
+    }
+  }
+
+  /**
+   * Check a record against its files, fetching the parent from its published URL when the
+   * visitor allows it.
+   *
+   * :param documents: {record, parent, child, suite}.
+   * :param options: fetchParent: also load the parent from record.parent.url.
+   * :return: verifyRecord's result, plus publishedParent: {url, sha256} when fetched.
+   */
+  async verify({ record, parent, child, suite }, { fetchParent = false } = {}) {
+    let source = null;
+    if (fetchParent && record?.parent?.url) {
+      const live = await loadTarget(record.parent.url, { fetchImpl: this.fetchImpl, consent: this.consent, approvedOrigins: this.approvedOrigins });
+      source = { url: live.url, sha256: live.hash };
+      this.lastParent = live.config;
+      parent = parent && await hashJson(parent) === record.parent.sha256 ? parent : live.config;
+    }
+    const outcome = await verifyRecord(record, { parent, child, suite });
+    if (source) {
+      const same = source.sha256 === record.parent.sha256;
+      outcome.checks.push({ id: "published_parent", label: "The site still publishes that parent network", status: same ? "pass" : "note", detail: same ? source.url : `${source.url} now publishes a different version. The record is about an earlier one.` });
+    }
+    return outcome;
   }
 
   /**
    * Draft a suite with Lineage's examiner agent, for a target with no published suite.
    */
-  async draftSuite({ budgetTokens = 60_000 } = {}) {
+  async draftSuite({ budgetTokens = 60_000, count = 14 } = {}) {
     const { target } = this.state;
     if (!target) throw new Error("Load a network first.");
+    if (this.state.busy) throw new Error("The lab is busy with another step.");
     if (!this.lineageConfig) throw new Error("Lineage's own network did not load.");
     const model = this.model();
     const budget = new Budget({ maxTokens: budgetTokens });
-    this.update({ busy: true, error: null, notice: "The examiner is writing tests…" });
+    this.abort = new AbortController();
+    this.update({ busy: true, error: null, notice: null, phase: "drafting", startedAt: Date.now(), budget: budget.snapshot(), progress: { stage: "The examiner is writing tests", done: 0, total: 0 } });
     try {
-      const proposer = new AgentProposer({ lineageConfig: this.lineageConfig, model: model.client, modelName: model.modelName, budget });
-      const { suite, dropped } = await proposer.draftSuite({ config: target.config, name: target.name, url: target.url, manifestEntry: target.entry });
-      this.update({ busy: false, budget: budget.snapshot(), notice: dropped.length ? `${dropped.length} drafted case(s) were invalid and dropped.` : null });
+      const proposer = new AgentProposer({ lineageConfig: this.lineageConfig, model: model.client, modelName: this.state.proposerModel || model.modelName, budget, signal: this.abort.signal });
+      const { suite, dropped } = await proposer.draftSuite({ config: target.config, name: target.name, url: target.url, manifestEntry: target.entry, count });
+      this.update({ busy: false, phase: "loaded", progress: null, budget: budget.snapshot(), notice: dropped.length ? `${dropped.length} drafted case(s) were invalid and dropped.` : null });
       if (!suite.cases.length) throw new Error("The examiner wrote no valid cases. Try again or upload a suite.");
-      return this.setSuite(suite, "drafted by Lineage's examiner (review it)");
+      return this.setSuite(suite, "drafted by Lineage's examiner ");
     } catch (error) {
+      this.update({ phase: "loaded", progress: null });
       this.fail(error);
       throw error;
+    } finally {
+      this.abort = null;
     }
   }
 
@@ -322,15 +537,22 @@ export class Lab extends EventTarget {
    * :return: [{name, text}].
    */
   async exportFiles() {
-    const { result, record, target, suite } = this.state;
-    if (!result || !record) throw new Error("Run an evolution first.");
-    const secrets = this.modelSource().secrets || [];
-    const champion = result.champion.config;
+    const { record, child, suite, ...rest } = this.bundle();
+    const { name } = this.state.target;
     return [
-      { name: `${target.name}.network.json`, text: `${JSON.stringify(redact(champion, secrets), null, 2)}\n` },
-      { name: `${target.name}.lineage.json`, text: recordText(record) },
-      { name: `${target.name}.suite.json`, text: `${JSON.stringify(suite, null, 2)}\n` },
+      { name: `${name}.network.json`, what: "The descendant, a drop-in replacement", text: `${JSON.stringify(child, null, 2)}\n` },
+      { name: `${name}.lineage.json`, what: "The lineage record", text: recordText(record) },
+      { name: `${name}.suite.json`, what: "The test suite", text: `${JSON.stringify(suite, null, 2)}\n` },
+      { name: `${name}.bundle.json`, what: "All of it in one file, for Verify", text: `${JSON.stringify({ ...rest, record, child, suite }, null, 1)}\n` },
     ];
+  }
+
+  /**
+   * The manifest entry a publisher can add to say which model the network was tested on.
+   */
+  testedModelSnippet() {
+    const { record } = this.state;
+    return record && !record.simulated ? JSON.stringify({ "x-tested-models": [record.tested_model_entry] }, null, 2) : null;
   }
 
   /** The text changes from parent to champion. */
@@ -352,6 +574,8 @@ export class Lab extends EventTarget {
       model: model.ready ? { name: model.modelName, router: model.routerHost } : { ready: false, reason: model.reason },
       target: s.target ? { url: s.target.url, network: s.target.name, sha256: s.target.hash, surface: s.target.surface } : null,
       lint: s.lint ? { ok: s.lint.ok, errors: s.lint.errors, warnings: s.lint.warnings.slice(0, 8) } : null,
+      practice_run: { available: this.practiceReady, last_run_simulated: s.practice, note: "Practice runs use a rule-based simulation, need no key, and say nothing about real models." },
+      progress: s.progress,
       suite: s.suite ? { name: s.suite.name, source: s.suiteSource, train: casesFor(s.suite, "train").length, holdout: casesFor(s.suite, "holdout").length, sha256: await hashJson(s.suite) } : null,
       baseline: s.baseline ? { passRate: s.baseline.summary.passRate, tokensPerCase: Math.round(s.baseline.summary.tokens), failed: s.baseline.trial.cases.filter((c) => !c.pass).map((c) => ({ id: c.id, failed: c.checks.filter((k) => !k.pass).map((k) => k.detail) })) } : null,
       candidates: s.individuals.map((i) => ({ id: i.id, operator: i.operator, status: i.status, passRate: i.summary?.passRate ?? null, tokens: i.summary ? Math.round(i.summary.tokens) : null, rationale: i.rationale, rejectedFor: (i.violations || []).map((v) => v.message) })).slice(-20),
@@ -362,25 +586,22 @@ export class Lab extends EventTarget {
   }
 }
 
-function describeEvent(event) {
-  switch (event.type) {
-    case "baseline": return `Parent passes ${pct(event.individual.summary.passRate)} of train tests.`;
-    case "candidate": return `${event.individual.id} (${event.individual.operator}) passes ${pct(event.individual.summary.passRate)} at ${Math.round(event.individual.summary.tokens)} tokens per case.`;
-    case "rejected": return `${event.individual.id} rejected: ${event.individual.violations[0]?.message || "failed the gate"}`;
-    case "retrial": return `Re-measuring ${event.individual.id} (${event.individual.trials} trials).`;
-    case "generation": return `Generation ${event.generation} done.`;
-    case "proposal_failed": return `A ${event.operator} proposal failed: ${event.reason}`;
-    case "duplicate": return "A proposal repeated an existing network; skipped.";
-    default: return null;
-  }
+/** Say what a provider error means for the visitor. */
+function providerText(message) {
+  const text = String(message || "the AI provider failed");
+  if (/\b401\b|\b403\b/.test(text)) return `The AI provider refused your key. Check it in Model settings. (${text})`;
+  if (/\b402\b/.test(text)) return `Your AI provider account is out of credit. (${text})`;
+  if (/\b404\b/.test(text)) return `The AI provider does not know this model or address. Check both in Model settings. (${text})`;
+  if (/\b429\b/.test(text)) return `The AI provider kept saying it is too busy, even after waiting. Lower "Tests at once" or try later. (${text})`;
+  return `The AI provider could not be reached or failed, so the run stopped. This is not counted against the network. (${text})`;
 }
 
 function stopText(reason) {
-  return { budget: "Stopped: the token budget is spent. Results so far are below.", stopped: "Stopped by you. Results so far are below.", generations: "Evolution finished." }[reason] || null;
-}
-
-function pct(x) {
-  return `${Math.round((x ?? 0) * 100)}%`;
+  return {
+    budget: "The token budget ran out, so the search ended early.",
+    stopped: "You stopped the run. These are the results so far.",
+    plateau: "The search ended early: two generations in a row brought no improvement.",
+  }[reason] || null;
 }
 
 export function summarizeRecord(record) {
@@ -389,6 +610,8 @@ export function summarizeRecord(record) {
     child_sha256: record.child.sha256,
     same_as_parent: record.child.same_as_parent,
     model: record.model,
+    simulated: record.simulated,
+    verdict: record.holdout_comparison?.verdict ?? null,
     train: { parent: record.results.parent.train?.pass_rate, child: record.results.child.train?.pass_rate },
     holdout: { parent: record.results.parent.holdout?.pass_rate ?? null, child: record.results.child.holdout?.pass_rate ?? null },
     tokens_per_case: { parent: record.results.parent.train?.tokens_per_case, child: record.results.child.train?.tokens_per_case },

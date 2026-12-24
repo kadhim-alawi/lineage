@@ -31,6 +31,33 @@ Copy the skill's `runtime/` folder without changes. `runtime/README.md` lists ho
 differs from nsdeploy's runtime. If a site needs a runtime change, report it instead of
 editing the copy.
 
+## Update an existing site
+
+A site keeps the runtime it was made with, so a fix in the skill reaches it only when you
+copy it again:
+
+1. Compare `<out>/runtime` with the skill's `runtime/`. If the owner has edited the copy,
+   tell the user which edits the new copy would lose, and ask before you go on.
+2. Delete `<out>/runtime`, then copy the skill's `runtime/` there. Do not copy over the old
+   folder: files the skill has removed would stay.
+3. Keep the site's `.network.json` as it is. The current runtime runs network files built
+   before toolbox agents, and gives each agent every action it may call.
+4. Compare the site's `site.js` with the skill's `templates/site.js`, and carry over the
+   template's changes outside `GREETING`, `DIALOGS` and `reviewDetails`, which the site
+   filled in. Some fixes are there, such as not asking for a key on a publisher-funded
+   site.
+5. Run the site's tests and try it ("Serving and trying it" below). Do not run
+   `build_network.mjs --check` unless you also change the HOCON and build again. For a
+   network made before toolbox agents, it lists errors that ask for `website_<action>`
+   tools on each agent. Fixing them is the rebuild below.
+
+Build the network again only when you change the HOCON or want to choose the actions per
+agent. The current `build_network.mjs` then asks each agent to list its `website_<action>`
+tools ("Each agent's website actions" in `network_design.md`). Before you build, tell the
+user what it costs: a site whose runtime is older than toolbox agents can no longer call
+this network if an agent lists an action that `bridge/bridge-actions.js` shares. Its
+runtime stops with "Duplicate website tool".
+
 ## The manifest
 
 `agent-manifest.json` sits next to the network file. The runtime reads:
@@ -391,7 +418,7 @@ such as the [NANDA Index](https://nandaindex.org/) and the
 which takes pull requests. Both publish the site, so leave them to the user or ask first.
 
 Other agent sites can call this network. They run it in their own visitor's browser, on
-that visitor's key, and get no `website_*` tools. See `linking.md`.
+that visitor's key, and get only the actions this site's bridge shares. See `linking.md`.
 
 - **Network URL.** The network's address is the folder that holds `agent-manifest.json`,
   then the network name, for example `https://pizza.example/little_oven_assistant` (spec

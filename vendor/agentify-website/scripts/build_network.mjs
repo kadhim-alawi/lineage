@@ -75,6 +75,8 @@ class NetworkBuilder {
     // with them, exactly as the browser does.
     this.runtime = null;
     this.network = null;
+    // The website tools agents list by name, whose toolbox agents this build added.
+    this.addedAgents = [];
   }
 
   /**
@@ -179,6 +181,10 @@ class NetworkBuilder {
       this.errors.push(error.message);
       return this.report(null, null);
     }
+    // The manifest says which website actions the site's toolbox has, so it is read
+    // before the network is checked.
+    const manifest = await this.loadManifest();
+    config = this.addToolboxAgents(runtime, config, manifest);
     const network = new runtime.AgentNetwork(config, this.options.networkName);
     this.runtime = runtime;
     this.network = network;
@@ -199,13 +205,11 @@ class NetworkBuilder {
     }
     this.checkPlaceholders(config, "network");
     this.checkComments(text);
-    const manifest = await this.loadManifest();
     if (manifest !== null) {
       this.checkManifest(manifest, network.config, frontMan);
       this.checkPlaceholders(manifest, "manifest");
     }
     this.added = this.runtimeContextSizes(runtime, network, frontMan);
-    this.websiteTools = this.websiteToolNames(manifest);
     this.cruse = Boolean(network.config.cruse);
     this.outputs.set(this.options.out, `${JSON.stringify(config, null, 2)}\n`);
     if (manifest !== null) {
@@ -243,32 +247,15 @@ class NetworkBuilder {
   }
 
   /**
-   * List the website_* tools named in the manifest's actions.agentTools.
-   *
-   * :param manifest: The parsed manifest, or null.
-   * :return: The tool names.
-   */
-  websiteToolNames(manifest) {
-    const names = [];
-    const actions = manifest === null ? null : manifest.actions || null;
-    if (actions !== null && Array.isArray(actions.agentTools)) {
-      for (const name of actions.agentTools) {
-        names.push(`website_${name}`);
-      }
-    }
-    return names;
-  }
-
-  /**
-   * List the tools the runtime may add to an agent besides its "tools" list: the
-   * website_* tools, and render_cruse when CRUSE is on.
+   * List the tools the runtime adds to an agent besides its "tools" list: render_cruse
+   * when CRUSE is on. Website actions come only from the toolbox agents an agent lists.
    *
    * :param manifest: The parsed manifest, or null.
    * :param resolved: The resolved network.
    * :return: The added tool names.
    */
   offeredTools(manifest, resolved) {
-    const names = this.websiteToolNames(manifest);
+    const names = [];
     if (resolved.cruse) {
       names.push("render_cruse");
     }
@@ -573,6 +560,10 @@ class NetworkBuilder {
    */
   checkAgent(agent) {
     const name = agent.name || "(unnamed)";
+    // A toolbox agent without a URL names a website action. checkToolboxAgents checks it.
+    if (NetworkBuilder.isSiteActionAgent(agent)) {
+      return;
+    }
     if (agent.toolbox || agent.class) {
       this.errors.push(`${name}: toolbox/class tools cannot run in a static browser bundle. Use a website action or an MCP URL.`);
       return;
@@ -609,8 +600,181 @@ class NetworkBuilder {
     }
     const tools = Array.isArray(agent.tools) ? agent.tools : [];
     for (const tool of tools) {
-      if (typeof tool === "string" && tool.startsWith("website_")) {
-        this.errors.push(`${name}: do not list ${tool} in tools. The runtime adds website_* tools from agent-manifest.json actions.agentTools.`);
+      // addToolboxAgents gave every listed website tool of the site's toolbox a toolbox
+      // agent, so one without it names an action the manifest does not list.
+      if (typeof tool === "string" && tool.startsWith("website_") && !NetworkBuilder.isSiteActionAgent(this.network.getAgentSpec(tool))) {
+        const action = tool.slice("website_".length);
+        if (this.options.manifest === null) {
+          this.errors.push(`${name}: ${tool} is in tools, but the build has no manifest to find the website action ${action} in. Pass --manifest.`);
+        } else {
+          this.errors.push(`${name}: ${tool} is in tools, but ${action} is not in agent-manifest.json actions.agentTools, so the site's toolbox has no ${tool}.`);
+        }
+      }
+    }
+  }
+
+  /**
+   * Add a toolbox agent for each website tool that an agent lists by name.
+   *
+   * The site's toolbox holds one tool per action in actions.agentTools, called
+   * website_<action>. An agent may list it in its tools without defining a toolbox agent
+   * for it. Like neuro-san's ToolboxEntryConfigFilter, this adds {"name": n, "toolbox": n}
+   * at the end of the network's tools list, so the network file always holds the toolbox
+   * agent the runtime reads. An agent internal to the network wins, and other networks and
+   * MCP servers are left alone. A name that is not in the toolbox is left for the checks to
+   * report.
+   *
+   * :param runtime: The loaded runtime.
+   * :param config: The parsed network. It is not changed.
+   * :param manifest: The parsed agent-manifest.json, or null.
+   * :return: config itself when no toolbox agent is added, otherwise a copy with the new ones.
+   */
+  addToolboxAgents(runtime, config, manifest) {
+    const actions = manifest === null ? null : manifest.actions || null;
+    const agentTools = actions !== null && Array.isArray(actions.agentTools) ? actions.agentTools : [];
+    if (!agentTools.length || !Array.isArray(config.tools)) {
+      return config;
+    }
+    // Read the names after commondefs, as the runtime sees them.
+    const resolved = new runtime.AgentNetwork(config, this.options.networkName).config;
+    const added = [];
+    for (const name of NetworkBuilder.unlistedNames(resolved.tools)) {
+      if (name.startsWith("website_") && agentTools.includes(name.slice("website_".length))) {
+        added.push(name);
+      }
+    }
+    if (!added.length) {
+      return config;
+    }
+    // The new toolbox agents go at the end, so the front agent stays first.
+    const result = structuredClone(config);
+    for (const name of added) {
+      result.tools.push({
+        name: name,
+        toolbox: name,
+      });
+    }
+    this.addedAgents = added;
+    return result;
+  }
+
+  /**
+   * List the plain names that agents list in their tools but that no agent internal to the
+   * network has.
+   *
+   * :param tools: The network's tools list.
+   * :return: The names, each once, in the order they are first listed. URLs and "/name"
+   *     references to other networks are left out.
+   */
+  static unlistedNames(tools) {
+    const entries = new Set();
+    const list = Array.isArray(tools) ? tools : [];
+    for (const entry of list) {
+      if (entry !== null && typeof entry === "object" && typeof entry.name === "string") {
+        entries.add(entry.name);
+      }
+    }
+    const names = [];
+    for (const entry of list) {
+      const listed = entry !== null && typeof entry === "object" && Array.isArray(entry.tools) ? entry.tools : [];
+      for (const tool of listed) {
+        // A dictionary is an MCP server, and a URL or a path is another network.
+        if (typeof tool !== "string" || /^https?:\/\//i.test(tool) || tool.startsWith("/")) {
+          continue;
+        }
+        if (!entries.has(tool) && !names.includes(tool)) {
+          names.push(tool);
+        }
+      }
+    }
+    return names;
+  }
+
+  /**
+   * Say whether an entry of the network's tools list is a toolbox agent that a static site can
+   * run.
+   *
+   * An entry with a URL is a REST tool, and one with a class is a coded tool; neither runs
+   * in a static bundle. checkToolboxAgents checks that the rest name website actions, which
+   * the runtime gives to the agents that list them (runtime/runner.js, buildToolTable).
+   *
+   * :param entry: One entry of the network's tools list, or null.
+   * :return: True for a toolbox agent with no URL and no class.
+   */
+  static isSiteActionAgent(entry) {
+    return entry !== null && typeof entry === "object" && typeof entry.toolbox === "string"
+      && !(entry.args && entry.args.url) && !entry.class;
+  }
+
+  /**
+   * List the network's toolbox agents for website actions.
+   *
+   * :param resolved: The resolved network.
+   * :return: The toolbox agents, in network order.
+   */
+  static siteActionAgents(resolved) {
+    const entries = [];
+    for (const entry of Array.isArray(resolved.tools) ? resolved.tools : []) {
+      if (NetworkBuilder.isSiteActionAgent(entry)) {
+        entries.push(entry);
+      }
+    }
+    return entries;
+  }
+
+  /**
+   * Check the toolbox agents that give website actions to agents.
+   *
+   * An agent gets only the website tools its own tools list names, so some agent must
+   * list each action in agentTools. Each toolbox agent's toolbox must be website_<action> for
+   * an action in agentTools, and the agent must have the same name, so the tool keeps its
+   * usual name. An agent's instructions may name only the website tools it lists. Any
+   * agent may list none, the front agent too.
+   *
+   * :param manifest: The parsed agent-manifest.json.
+   * :param resolved: The network after the runtime applied commondefs and defaults.
+   */
+  checkToolboxAgents(manifest, resolved) {
+    const entries = NetworkBuilder.siteActionAgents(resolved);
+    const actions = manifest.actions || {};
+    const agentTools = Array.isArray(actions.agentTools) ? actions.agentTools : [];
+    const agents = Array.isArray(resolved.tools) ? resolved.tools : [];
+    for (const entry of entries) {
+      if (!entry.toolbox.startsWith("website_")) {
+        this.errors.push(`${entry.name}: toolbox "${entry.toolbox}" is not a website action. A static site's toolbox holds only its website actions, each called website_<action>.`);
+        continue;
+      }
+      const action = entry.toolbox.slice("website_".length);
+      if (!agentTools.includes(action)) {
+        this.errors.push(`${entry.name}: toolbox "${entry.toolbox}" names ${action}, which is not in manifest actions.agentTools.`);
+      }
+      if (entry.name !== entry.toolbox) {
+        this.errors.push(`${entry.name}: name this toolbox agent ${entry.toolbox}, like its toolbox tool, so the tool keeps its usual name.`);
+      }
+    }
+    // A site whose agents list no website tools would offer none of its actions.
+    const listed = new Set();
+    for (const agent of agents) {
+      for (const tool of Array.isArray(agent.tools) ? agent.tools : []) {
+        listed.add(tool);
+      }
+    }
+    for (const name of agentTools) {
+      if (!listed.has(`website_${name}`)) {
+        this.errors.push(`actions.agentTools lists ${name}, but no agent lists website_${name} in its tools, so no agent can call it. List website_${name} in the tools of each agent that uses it.`);
+      }
+    }
+    for (const agent of agents) {
+      const instructions = typeof agent.instructions === "string" ? agent.instructions : "";
+      const tools = Array.isArray(agent.tools) ? agent.tools : [];
+      const named = new Set();
+      for (const match of instructions.matchAll(/website_([A-Za-z][\w-]*)/g)) {
+        named.add(`website_${match[1]}`);
+      }
+      for (const tool of named) {
+        if (!tools.includes(tool)) {
+          this.errors.push(`${agent.name}: instructions mention ${tool}, but its tools do not list ${tool}. An agent can call only the website tools it lists.`);
+        }
       }
     }
   }
@@ -678,6 +842,7 @@ class NetworkBuilder {
     }
     this.checkDiscovery(manifest, frontMan);
     this.checkAgentTools(manifest, resolved);
+    this.checkToolboxAgents(manifest, resolved);
     this.checkBridge(manifest);
     this.checkPartners(manifest, resolved);
   }
@@ -912,7 +1077,7 @@ class NetworkBuilder {
       }
     }
     if (Object.keys(resolved.link_slots || {}).length) {
-      this.warnings.push("link_slots makes the chat ask the visitor for a URL and allows that origin for the whole page. Name the partner's full URL in tools instead.");
+      this.warnings.push("link_slots makes the chat ask the visitor for a URL. Name the partner's full URL in tools instead.");
     }
     const imports = (manifest.linking || {}).imports;
     if (Array.isArray(imports) && imports.length) {
@@ -951,7 +1116,7 @@ class NetworkBuilder {
       url = null;
     }
     // The runtime reads the network name from the last path segment and the manifest from
-    // the folder before it (runtime/engine.js, resolveRemote).
+    // the folder before it (runtime/remote.js, RemoteRegistry.peerOf).
     if (url === null || url.pathname.endsWith("/") || ref.includes("?") || ref.includes("#")) {
       this.errors.push(`${agentName}: partner ${ref} must end in the network name, with no "/" at the end, no query and no "#", such as https://partner.example/partner_network.`);
       return null;
@@ -1095,10 +1260,20 @@ class NetworkBuilder {
   report(resolved, frontMan) {
     if (resolved !== null) {
       const agents = Array.isArray(resolved.tools) ? resolved.tools : [];
+      const entries = NetworkBuilder.siteActionAgents(resolved);
       console.log(`Network: ${this.options.networkName}`);
       console.log(`Front agent: ${frontMan}`);
-      console.log(`Agents: ${agents.length}`);
+      console.log(`Agents: ${agents.length - entries.length}`);
+      if (entries.length) {
+        console.log(`Toolbox agents for website actions: ${entries.length}, ${this.addedAgents.length} of them added by this build for names agents list`);
+      }
       for (const agent of agents) {
+        if (NetworkBuilder.isSiteActionAgent(agent)) {
+          const action = agent.toolbox.startsWith("website_") ? agent.toolbox.slice("website_".length) : agent.toolbox;
+          const how = this.addedAgents.includes(agent.name) ? "added" : "written in the HOCON";
+          console.log(`  - ${agent.name}: toolbox agent for the website action ${action} (${how})`);
+          continue;
+        }
         const size = typeof agent.instructions === "string" ? agent.instructions.length : 0;
         const added = this.added && this.added.has(agent.name) ? this.added.get(agent.name) : 0;
         const names = [];
@@ -1108,14 +1283,14 @@ class NetworkBuilder {
         }
         console.log(`  - ${agent.name}: ${size} instruction chars (+${added} CRUSE context added by the runtime); tools: [${names.join(", ")}]`);
       }
-      if (this.websiteTools && this.websiteTools.length) {
-        console.log(`Website tools from actions.agentTools: ${this.websiteTools.join(", ")}`);
-        // The runtime gives each agent only the ones registered where its network runs.
+      if (entries.length) {
+        // The runtime gives each agent only the toolbox agents it lists, for actions registered
+        // where its network runs.
         let shared = " Called from another site, it gets none, because no bridge shares actions.";
         if (this.writesBridge && this.bridgeModule) {
           shared = ` Called from another site, it gets the ones bridge/${NetworkBuilder.BRIDGE_MODULE} shares with that site.`;
         }
-        console.log(`  On this site's page, an agent gets the ones the page registers as local-only.${shared}`);
+        console.log(`Website tools: each agent gets only the toolbox agents in its tools. On this site's page, it gets those the page registers as local-only.${shared}`);
       }
       if (this.cruse) {
         console.log("Added to every agent by the runtime: render_cruse");

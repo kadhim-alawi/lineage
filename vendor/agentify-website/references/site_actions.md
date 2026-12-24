@@ -4,7 +4,8 @@ Site actions connect the agent to what the page can do. The site owns them: the 
 can only call an action that the site registered, with arguments that pass its schema.
 
 Each action listed in `agent-manifest.json` → `actions.agentTools` becomes a model tool
-named `website_<name>` (`runtime/runner.js`).
+named `website_<name>` for the agents that list it in their `tools` (`runtime/runner.js`;
+"Each agent's website actions" in `network_design.md`).
 
 ## Prepare the site code first
 
@@ -92,6 +93,7 @@ The module named in `actions.module` exports `registerActions(actions)` and call
 | `effect` | `read`, `write` or `irreversible`. See below. |
 | `availability` | Leave it out (`local-only`). Only local-only actions become `website_*` tools. Other agent sites get none of them. |
 | `timeoutMs` | Default 180000. A timeout is reported as outcome `unknown`. |
+| `slyData` | Optional `{reads: [...], writes: [...]}`: the private fields the action reads and writes. Names use letters, digits, `_` or `-`, up to 64 characters. See "Keep private values from the model" below. |
 | `execute(args, context)` | Returns JSON data (up to 64 KB), or throws. Never return `undefined`. |
 
 Schema tips:
@@ -152,6 +154,26 @@ template's `{grounding_rules}` explain all of these cases to the agent.
 
 Tool calls run one at a time, in order. The model writes every call in a reply before
 the first one runs, so a call cannot use a result from the same reply.
+
+## Keep private values from the model
+
+Some values a feature needs should never reach the AI model, such as a booking code. Pass
+them as private context (`sly_data`), as a neuro-san coded tool does:
+
+- List the fields in the definition's `slyData`. `execute` gets the `reads` fields that
+  have a value in `context.slyData`. Nothing else is there.
+- Return a new value in the result's `sly_data` field. The runtime keeps only the
+  `writes` fields and takes `sly_data` out before the model reads the result. A field set
+  to `null` changes nothing.
+- The values stay in the network's `sly_data`. The front agent's `allow` rules in the
+  network file decide where they go next. With `allow.to_upstream`, the chat keeps them
+  and shows the visitor any new value in a "Private to you" note. With
+  `allow.to_downstream`, a partner network gets them.
+- Say in the `description` that the value is private, so the model does not ask the
+  visitor for it or invent one.
+
+The tour site's `book_departure` and `cancel_tour_booking`
+(`examples/harbor_tours_agentified/bridge/`) show a booking code kept this way.
 
 ## What not to expose
 

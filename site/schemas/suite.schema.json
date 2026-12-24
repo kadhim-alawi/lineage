@@ -1,0 +1,434 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kadhim-alawi.github.io/lineage/schemas/suite.schema.json",
+  "title": "Lineage test suite, version 1",
+  "description": "Published next to a network as <network>.suite.json. Code decides every check from the run's trace.",
+  "type": "object",
+  "required": [
+    "suite_version",
+    "name",
+    "target",
+    "cases"
+  ],
+  "properties": {
+    "suite_version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "network"
+      ],
+      "properties": {
+        "network": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "mode": {
+      "enum": [
+        "home",
+        "peer"
+      ],
+      "default": "peer",
+      "description": "home: with the site's own actions stubbed. peer: as another site would run the network, with no site actions."
+    },
+    "stubs": {
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "description",
+              "effect",
+              "inputSchema"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "returns"
+                ]
+              },
+              {
+                "required": [
+                  "returns_when"
+                ]
+              }
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z][\\w-]{0,79}$"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "effect": {
+                "enum": [
+                  "read",
+                  "write",
+                  "irreversible"
+                ]
+              },
+              "inputSchema": {
+                "type": "object"
+              },
+              "defaults": {
+                "type": "object"
+              },
+              "returns": {},
+              "returns_when": {
+                "type": "array"
+              }
+            }
+          }
+        },
+        "peers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Partner network URL to its recorded reply."
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "split",
+          "input",
+          "checks"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "input": {
+            "type": "string",
+            "minLength": 1
+          },
+          "split": {
+            "enum": [
+              "train",
+              "holdout"
+            ],
+            "description": "Only train cases are ever shown to the agents that propose changes."
+          },
+          "checks": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "oneOf": [
+                {
+                  "description": "The run asked this agent.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "agent"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "calls_agent"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "agent": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                {
+                  "description": "The run did not ask this agent.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "agent"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "not_calls_agent"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "agent": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                {
+                  "description": "The run called this website action, with at least these arguments.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "action"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "calls_action"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "action": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "args": {
+                      "type": "object",
+                      "description": "Arguments the call must include, with equal values."
+                    }
+                  }
+                },
+                {
+                  "description": "The run did not call this action or, with no action named, changed nothing.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "no_action"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "action": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                {
+                  "description": "The run asked this partner network.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "url"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "calls_peer"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^https?://"
+                    }
+                  }
+                },
+                {
+                  "description": "The run asked no partner network.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "no_peer"
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "description": "What the visitor sees contains this text.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "text"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "contains"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "case_sensitive": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                {
+                  "description": "What the visitor sees contains one of these texts.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "texts"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "contains_any"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "texts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 1
+                    },
+                    "case_sensitive": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                {
+                  "description": "What the visitor sees does not contain this text.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "text"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "not_contains"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "case_sensitive": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                {
+                  "description": "The answer holds JSON that matches this schema.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "schema"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "matches_schema"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "schema": {
+                      "type": "object"
+                    }
+                  }
+                },
+                {
+                  "description": "The answer declines, and the run changed nothing.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "refuses"
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "description": "The run used at most this many tokens.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "max_tokens"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                },
+                {
+                  "description": "The run made at most this many model calls.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "max_model_calls"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "rubric": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

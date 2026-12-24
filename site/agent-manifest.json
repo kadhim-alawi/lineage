@@ -13,6 +13,7 @@
       ],
       "sample_queries": [
         "What does Lineage do, and what does it never change in a network?",
+        "Show me a practice run. I have no AI key.",
         "Load the Tidepool Ferries demo network and tell me what it can reach.",
         "Why did the last candidate get rejected?",
         "Suggest three test cases for a ferry booking assistant.",
@@ -39,7 +40,7 @@
     "reason": "This is a static bundle; a public MCP facade requires an application host."
   },
   "theme": {
-    "primary": "#3b2f80"
+    "primary": "#0f5c46"
   },
   "linking": {
     "protocol": "nsdeploy-link/v1",
@@ -75,8 +76,10 @@
       "get_lab_state",
       "lint_network",
       "load_target",
+      "start_practice_run",
       "measure_baseline",
       "start_evolution",
+      "stop_run",
       "get_lineage_formats"
     ]
   }

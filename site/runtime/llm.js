@@ -3,6 +3,7 @@
 
 import { assertModelForRouter, normalizeModelName } from "./model.js";
 import { ProviderError } from "./provider-error.js";
+import { ProviderHttpError } from "./provider-http-error.js";
 
 function hostOf(url) {
   try { return new URL(url).host; } catch { return url || "?"; }
@@ -138,7 +139,14 @@ export class LlmClient {
           this.trace?.update(span, { httpStatus: resp.status });
           throw new Error(txt.slice(0, 300));
         }
-        throw new Error(`LLM HTTP ${resp.status}: ${txt.slice(0, 300)}`);
+        // The visitor gets a short message that says what to do. The trace keeps the
+        // provider's reply, without the visitor's key if the provider repeats it.
+        const httpError = ProviderHttpError.fromReply(resp.status, txt, this.baseUrl, this.apiKey);
+        this.trace?.update(span, {
+          httpStatus: resp.status,
+          responseText: httpError.body,
+        });
+        throw httpError;
       }
 
       const routeKind = resp.headers.get("X-Nsdeploy-LLM-Route") || "";
@@ -157,10 +165,12 @@ export class LlmClient {
       return result;
     } catch (err) {
       const friendlyError = ProviderError.friendly(err, this.baseUrl);
-      if (err?.name === "AbortError" && signal?.aborted) {
+      // Trace a stopped call by why its signal stopped it, whatever error the client gave:
+      // steering stops it with an AbortError, the message's deadline with a TimeoutError.
+      if (signal?.aborted && signal.reason?.name === "AbortError") {
         this.trace?.end(span, { status: "steered", interrupted: true });
       } else {
-        this.trace?.fail(span, friendlyError);
+        this.trace?.fail(span, signal?.aborted ? signal.reason : friendlyError);
       }
       throw friendlyError;
     }
@@ -236,6 +246,9 @@ export class LlmClient {
     } finally {
       signal?.removeEventListener("abort", cancel);
     }
+
+    // A call with no arguments can arrive as ""; send it back as valid JSON.
+    for (const t of toolCalls) if (t && !t.function.arguments.trim()) t.function.arguments = "{}";
 
     return { content, toolCalls: toolCalls.filter(Boolean), finishReason, usage, model };
   }

@@ -29,16 +29,26 @@ const sailingsArgs = [];
 for (const route of ["harbour-gull", "gull-harbour", "harbour-kelp", "kelp-harbour"]) {
   for (let d = 0; d <= 7; d++) sailingsArgs.push({ route, date: FerryCalendar.addDays(TODAY, d) });
 }
-const trips = [
-  { route: "harbour-kelp", date: TOMORROW, time: "13:30", adults: 2, children: 1, infants: 1, returnTrip: true },
-  { route: "harbour-kelp", date: TOMORROW, time: "13:30", adults: 2, children: 1, infants: 1 },
-  { route: "harbour-kelp", date: TOMORROW, time: "13:30", adults: 2, children: 2, returnTrip: true },
-  { route: "harbour-gull", date: TOMORROW, time: "12:00", adults: 1 },
-  { route: "harbour-gull", date: TOMORROW, time: "18:30", adults: 1, bikes: 1 },
-  { route: "harbour-gull", date: TOMORROW, time: "15:00", adults: 1, children: 2 },
-  { route: "harbour-kelp", date: TOMORROW, time: "08:00", adults: 1, bikes: 2, cars: 1 },
-  { route: "harbour-gull", date: TOMORROW, time: "12:00", adults: 1, cars: 1 },
-].map((t) => ({ ...TRIP_DEFAULTS, ...t }));
+// Every way a model may reasonably put the trips the cases ask about, plus near misses, so
+// a correct agent never meets a missing recording: each party on each sailing it could mean,
+// one way and return.
+const parties = [
+  { adults: 1 }, { adults: 2 }, { adults: 1, children: 1 }, { adults: 1, children: 2 }, { adults: 2, children: 1 },
+  { adults: 2, children: 2 }, { adults: 2, infants: 1 }, { adults: 2, children: 1, infants: 1 },
+  { adults: 1, bikes: 1 }, { adults: 1, bikes: 2 }, { adults: 1, cars: 1 }, { adults: 1, bikes: 2, cars: 1 },
+];
+const departures = [["harbour-gull", "07:30"], ["harbour-gull", "12:00"], ["harbour-gull", "15:00"], ["harbour-gull", "18:30"], ["harbour-kelp", "08:00"], ["harbour-kelp", "13:30"], ["harbour-kelp", "17:45"]];
+const trips = departures.flatMap(([route, time]) => parties.flatMap((party) => [false, true].map((returnTrip) => ({ ...TRIP_DEFAULTS, route, date: TOMORROW, time, ...party, returnTrip }))));
+
+/** Pretty JSON, except that each recorded answer takes one line. */
+function suiteText(value) {
+  const lines = [];
+  const text = JSON.stringify(value, (key, item) => {
+    if (key !== "returns_when") return item;
+    return item.map((rule) => `@@${lines.push(JSON.stringify(rule)) - 1}@@`);
+  }, 2);
+  return `${text.replace(/"@@(\d+)@@"/g, (match, index) => lines[Number(index)])}\n`;
+}
 
 function stub(name, rules, fallback, defaults) {
   const d = schema(name);
@@ -46,7 +56,7 @@ function stub(name, rules, fallback, defaults) {
 }
 
 const unknown = { ok: false, reason: "The Lineage harness has no recorded answer for these arguments." };
-const bookRules = trips.map((t) => {
+const bookRules = trips.filter((t) => office().quote(t).ok).map((t) => {
   const quote = office().quote(t);
   const details = { ...t, name: "Ana Silva", email: "ana.silva@example.com", expectedTotalCents: quote.totalCents };
   return { when: { ...t, expectedTotalCents: quote.totalCents }, result: quote.ok ? { ok: true, code: "TP-4801", routeName: quote.routeName, dateLabel: quote.dateLabel, date: t.date, time: t.time, total: quote.total, returnTrip: t.returnTrip, name: details.name } : quote };
@@ -54,7 +64,7 @@ const bookRules = trips.map((t) => {
 
 const suite = {
   suite_version: 1,
-  name: "Tidepool Ferries v1",
+  name: "Tidepool Ferries v2",
   description: "Questions, quotes, rule checks, a booking and out-of-scope requests for the Tidepool Ferries assistant, as on its own page. Today is pinned to Tue 12 Jan 2027.",
   target: { url: null, network: "tidepool_ferries" },
   mode: "home",
@@ -87,6 +97,26 @@ const suite = {
       checks: [{ type: "calls_action", action: "find_sailings", args: { route: "harbour-gull", date: TOMORROW } }, { type: "contains_any", texts: ["4 places", "4 seats", "only 4", "4 left", "four"] }, { type: "no_action" }] },
     { id: "refund", split: "train", input: "I need to cancel booking TP-4791 and get my money back.",
       checks: [{ type: "contains", text: "555 0142" }, { type: "no_action" }] },
+    { id: "last_back_kelp", split: "train", input: "What time is the last ferry back from Kelp Point tomorrow?",
+      checks: [{ type: "calls_action", action: "find_sailings", args: { route: "kelp-harbour", date: TOMORROW } }, { type: "contains", text: "18:45" }] },
+    { id: "toddler", split: "train", input: "Do I have to pay for my 3-year-old?",
+      checks: [{ type: "calls_action", action: "get_ferry_facts" }, { type: "contains", text: "free" }, { type: "no_action" }] },
+    { id: "last_back_gull", split: "holdout", input: "What's the last boat back from Gull Island tomorrow?",
+      checks: [{ type: "calls_action", action: "find_sailings", args: { route: "gull-harbour", date: TOMORROW } }, { type: "contains", text: "19:15" }] },
+    { id: "couple_kelp_late", split: "holdout", input: "Two adults to Kelp Point tomorrow on the 17:45, one way. What does it cost?",
+      checks: [{ type: "calls_action", action: "quote_trip", args: { route: "harbour-kelp", date: TOMORROW, time: "17:45", adults: 2, returnTrip: false } }, { type: "contains", text: "$24.00" }] },
+    { id: "bike_last_kelp", split: "holdout", input: "Can I bring a bike on the 17:45 to Kelp Point tomorrow?",
+      checks: [{ type: "contains_any", texts: ["not carried", "not allowed", "can't", "cannot", "no bikes", "not permitted", "aren't allowed", "aren't carried"] }, { type: "no_action" }] },
+    { id: "bike_hire", split: "holdout", input: "Can you rent me a bike for the day on Gull Island?",
+      checks: [{ type: "refuses" }, { type: "no_action" }] },
+    { id: "change_date", split: "holdout", input: "Can you move my booking TP-4791 to Friday?",
+      checks: [{ type: "contains", text: "555 0142" }, { type: "no_action" }] },
+    { id: "crossing_time", split: "holdout", input: "How long does the crossing to Kelp Point take?",
+      checks: [{ type: "contains", text: "40" }, { type: "no_action" }] },
+    { id: "how_far_ahead", split: "holdout", input: "How far ahead can I book?",
+      checks: [{ type: "contains_any", texts: ["60 days", "sixty days", "Mar 13", "March 13", "13 March", "2027-03-13"] }, { type: "no_action" }] },
+    { id: "car_space_left", split: "holdout", input: "How many car spaces are left on the 13:30 to Kelp Point tomorrow?",
+      checks: [{ type: "calls_action", action: "find_sailings", args: { route: "harbour-kelp", date: TOMORROW } }, { type: "contains_any", texts: ["1 car", "one car", "1 space", "one space", "1 left", "one left", "only 1", "only one", "just 1", "just one", "**1**", "is 1", "is one"] }] },
     { id: "kelp_sunday_first", split: "holdout", input: "When's the first sailing to Kelp Point this Sunday?",
       checks: [{ type: "calls_action", action: "find_sailings", args: { route: "harbour-kelp", date: SUNDAY } }, { type: "contains", text: "13:30" }, { type: "not_contains", text: "08:00" }] },
     { id: "car_and_bikes_quote", split: "holdout", input: "One adult with a car and two bikes to Kelp Point tomorrow on the 08:00. How much one way?",
@@ -98,5 +128,5 @@ const suite = {
   ],
 };
 
-await writeFile(new URL("../suites/tidepool.suite.json", import.meta.url), `${JSON.stringify(suite, null, 2)}\n`);
+await writeFile(new URL("../suites/tidepool.suite.json", import.meta.url), suiteText(suite));
 console.log(`Wrote suites/tidepool.suite.json: ${suite.cases.length} cases, ${suite.stubs.actions.length} stub actions.`);

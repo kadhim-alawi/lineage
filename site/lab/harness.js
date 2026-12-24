@@ -28,6 +28,26 @@ export const DEFAULT_LIMITS = Object.freeze({
 export const HARNESS_BASE = "https://harness.lineage.invalid";
 
 /**
+ * All the text a visitor would see in a widget (tables, choices, info cards and so on).
+ * Many models put the answer in a render_cruse table and only a short line in prose, and
+ * that is a correct answer, so checks read both.
+ *
+ * :param presentation: The runtime's normalized presentation, or null.
+ * :return: Plain text.
+ */
+export function presentationText(presentation) {
+  const parts = [];
+  const skip = new Set(["id", "type", "kind", "version", "schema", "chartType", "source"]);
+  const walk = (value) => {
+    if (typeof value === "string" || typeof value === "number") parts.push(String(value));
+    else if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) if (!skip.has(key)) walk(item);
+  };
+  walk(presentation?.components || []);
+  return parts.join("\n").slice(0, 8000);
+}
+
+/**
  * Pick the stub result for one action call.
  *
  * :param stub: The suite's stub definition.
@@ -153,15 +173,17 @@ function harnessContext({ network, base, suite, llm, model, limits, record }) {
  *   input: the user message; suite: the suite (for stubs and mode);
  *   model: a client with chat(); modelName: the model to request;
  *   budget: the shared Budget; base: the network's site base;
- *   limits: overrides of DEFAULT_LIMITS.
- * :return: The run record: answer, agentsCalled, toolCalls, actionCalls, peerCalls,
+ *   limits: overrides of DEFAULT_LIMITS; signal: an AbortSignal; retries, retryDelayMs:
+ *   see MeteredModel.
+ * :return: The run record: answer (prose), shown (prose and widget text, which checks read), agentsCalled, toolCalls, actionCalls, peerCalls,
  *   mcpCalls, modelCalls, tokens, latencyMs, error.
  */
-export async function runCase({ config, name, input, suite, model, modelName = "", budget = null, base = HARNESS_BASE, limits = {} }) {
+export async function runCase({ config, name, input, suite, model, modelName = "", budget = null, base = HARNESS_BASE, limits = {}, signal = null, retries, retryDelayMs }) {
   const merged = { ...DEFAULT_LIMITS, ...limits };
   const record = {
     input,
     answer: "",
+    shown: "",
     agentsCalled: [],
     toolCalls: [],
     actionCalls: [],
@@ -182,15 +204,21 @@ export async function runCase({ config, name, input, suite, model, modelName = "
     record.error = `invalid network: ${validation.errors.join("; ")}`;
     return finish(record);
   }
-  const metered = new MeteredModel(model, { budget, maxTokens: merged.maxTokensPerCase });
+  const metered = new MeteredModel(model, { budget, maxTokens: merged.maxTokensPerCase, signal, retries, retryDelayMs });
   const ctx = harnessContext({ network, base: base.replace(/\/$/, ""), suite, llm: metered, model: modelName, limits: merged, record });
   const started = Date.now();
   try {
     const result = await runAgent(ctx, ctx.frontMan, input, null, [`${ctx.baseOrigin}::${network.name}`]);
     record.answer = String(result?.text || "");
+    record.shown = [record.answer, presentationText(result?.presentation)].filter(Boolean).join("\n");
   } catch (error) {
     record.error = String(error?.message || error);
     record.errorCode = error?.code || null;
+  }
+  // An error inside a called agent comes back as tool text; the meter still knows.
+  if (metered.ended) {
+    record.error = metered.ended.message;
+    record.errorCode = metered.ended.code;
   }
   record.latencyMs = Date.now() - started;
   record.modelCalls = metered.calls;
@@ -224,16 +252,17 @@ function finish(record) {
  * :return: The agent's answer text.
  * :raises Error: When the run fails.
  */
-export async function invokeAgent({ config, name, agent, input, model, modelName = "", budget = null, base = HARNESS_BASE, limits = {} }) {
+export async function invokeAgent({ config, name, agent, input, model, modelName = "", budget = null, base = HARNESS_BASE, limits = {}, signal = null, retries, retryDelayMs }) {
   const merged = { ...DEFAULT_LIMITS, maxTokensPerCase: 60_000, ...limits };
   const network = new AgentNetwork(config, name);
   const validation = validateNetwork(network);
   if (validation.errors.length) throw new Error(`invalid network: ${validation.errors.join("; ")}`);
   if (!network.getAgentSpec(agent)) throw new Error(`no agent "${agent}" in ${name}`);
   const record = { actionCalls: [], peerCalls: [], mcpCalls: [], consents: [], confirmations: 0, trace: new TraceBus() };
-  const metered = new MeteredModel(model, { budget, maxTokens: merged.maxTokensPerCase });
+  const metered = new MeteredModel(model, { budget, maxTokens: merged.maxTokensPerCase, signal, retries, retryDelayMs });
   const ctx = harnessContext({ network, base, suite: { mode: "peer" }, llm: metered, model: modelName, limits: merged, record });
   ctx.frontMan = agent;
   const result = await runAgent(ctx, agent, input, null, [`${base}::${name}`]);
+  if (metered.ended) throw metered.ended;
   return { text: String(result?.text || ""), tokens: metered.total, modelCalls: metered.calls };
 }

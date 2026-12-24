@@ -17,3 +17,25 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+  # The spec repository's own Stage 1 check, page check included, on both sites. It uses
+  # a scripted stand-in for the model, so it needs no key.
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: lineage
+      - uses: actions/checkout@v5
+        with:
+          repository: cognizant-ai-labs/agentic-web
+          ref: 287d599e180256b79786e30e5a435ef6de88050e
+          path: agentic-web
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Serve both sites
+        run: |
+          node lineage/tools/serve.mjs > serve.log 2>&1 &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:8081/
+      - run: node agentic-web/conformance/check_site.mjs http://localhost:8080/lineage --local-site --scripted-only
+      - run: node agentic-web/conformance/check_site.mjs http://127.0.0.1:8081/tidepool_ferries --local-site --scripted-only

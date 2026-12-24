@@ -112,8 +112,10 @@ How to work:
 {partner_rules}
 {cruse_rules}
 """,
-            # Partner sites only: each partner's exact network URL, as in link_labels.
-            "tools": []
+            # The website actions this agent calls, each as website_ plus the action's name
+            # from agent-manifest.json actions.agentTools (an agent gets no others). Then, for
+            # partner sites only, each partner's exact network URL, as in link_labels.
+            "tools": ["website_<read_action>", "website_<write_action>", "website_<irreversible_action>"]
         },
         # Optional specialist. Keep it only if it owns a distinct job that would crowd the front agent,
         # and add its name to the front agent's "tools" list so the front agent can delegate to it.
@@ -139,6 +141,7 @@ How to work:
 - TODO: which website_* tools are this agent's job. Their descriptions say when to call them.
 - Return the facts and any missing details as short plain text. Do not ask the visitor questions yourself: where the rules above say to tell or ask the visitor, say it in your answer.
 """,
+            # The website actions this specialist calls, named as in the front agent's tools.
             "tools": []
         }
     ]

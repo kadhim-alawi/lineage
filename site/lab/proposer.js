@@ -35,7 +35,7 @@ export function dataBlock(label, text, random = Math.random) {
 export function networkForPrompt(config) {
   return JSON.stringify({
     replacement_strings: config.commondefs?.replacement_strings || {},
-    agents: (config.tools || []).map((agent) => ({
+    agents: (config.tools || []).filter((agent) => !agent.toolbox && !agent.class).map((agent) => ({
       name: agent.name,
       description: agent.function?.description || "",
       parameters: agent.function?.parameters?.properties ? Object.fromEntries(Object.entries(agent.function.parameters.properties).map(([k, v]) => [k, v?.description || ""])) : {},
@@ -70,9 +70,11 @@ export function parseProposal(text) {
 export class AgentProposer {
   /**
    * :param options: lineageConfig (Lineage's own network config), model (client with chat),
-   *   modelName, budget, random.
+   *   modelName, budget, random, signal.
    */
-  constructor({ lineageConfig, model, modelName = "", budget = null, random = Math.random }) {
+  constructor({ lineageConfig, model, modelName = "", budget = null, random = Math.random, signal = null, retryDelayMs }) {
+    this.signal = signal;
+    this.retryDelayMs = retryDelayMs;
     this.lineageConfig = lineageConfig;
     this.model = model;
     this.modelName = modelName;
@@ -89,6 +91,8 @@ export class AgentProposer {
       model: this.model,
       modelName: this.modelName,
       budget: this.budget,
+      signal: this.signal,
+      retryDelayMs: this.retryDelayMs,
     });
     return result.text;
   }
@@ -108,13 +112,14 @@ export class AgentProposer {
   /**
    * Ask the mutator for one targeted set of edits.
    */
-  async mutate({ config, failures, diagnosis, summary }) {
+  async mutate({ config, failures, diagnosis, summary, history = [] }) {
     const input = [
       `Propose edits that fix the failures below. Current train pass rate: ${Math.round((summary?.passRate ?? 0) * 100)}%.`,
       `Allowed ops: ${Object.entries(EDIT_OPS).filter(([op]) => op !== "remove_agent").map(([op, fields]) => `${op}(${fields.join(", ")})`).join("; ")}.`,
       dataBlock("NETWORK", networkForPrompt(config), this.random),
       dataBlock("FAILURES", JSON.stringify(failures, null, 1), this.random),
       diagnosis ? dataBlock("DIAGNOSIS", diagnosis, this.random) : "",
+      history.length ? dataBlock("ALREADY TRIED, do something different", JSON.stringify(history, null, 1), this.random) : "",
       'Answer with JSON only: {"rationale": "...", "edits": [ ... ]}.',
     ].filter(Boolean).join("\n\n");
     return parseProposal(await this.ask("mutator", input));
@@ -123,13 +128,14 @@ export class AgentProposer {
   /**
    * Ask the pruner for edits that cut tokens without losing passing cases.
    */
-  async prune({ config, summary }) {
+  async prune({ config, summary, history = [] }) {
     const input = [
       `Propose edits that make this network cheaper to run without changing what it does. It passes ${Math.round((summary?.passRate ?? 0) * 100)}% of train cases at about ${Math.round(summary?.tokens ?? 0)} tokens per case.`,
       `Allowed ops: ${Object.entries(EDIT_OPS).map(([op, fields]) => `${op}(${fields.join(", ")})`).join("; ")}.`,
       dataBlock("NETWORK", networkForPrompt(config), this.random),
+      history.length ? dataBlock("ALREADY TRIED, do something different", JSON.stringify(history, null, 1), this.random) : "",
       'Answer with JSON only: {"rationale": "...", "edits": [ ... ]}.',
-    ].join("\n\n");
+    ].filter(Boolean).join("\n\n");
     return parseProposal(await this.ask("pruner", input));
   }
 

@@ -1,495 +1,485 @@
 // The lab's interface. It renders from lab.state and calls the lab's methods; it holds no
-// results of its own. Every text goes in with textContent and every chart is built with
-// DOM calls, so the page works under Trusted Types and a strict Content-Security-Policy.
+// results of its own. Each part re-renders only when what it shows has changed.
 
 import { casesFor } from "./suite.js";
 import { lineDiff } from "./operators.js";
-import { rank } from "./pareto.js";
-import { OBJECTIVES } from "./evolve.js";
+import { PRESETS } from "./lab.js";
+import { VERDICT_TEXT } from "./stats.js";
+import { familyTree, scatter, intervals } from "./charts.js";
+import { h, fill, pct, num, compact, short, plural, time, money, download, ask } from "./dom.js";
 
-const SVG = "http://www.w3.org/2000/svg";
+const answerChecks = (c) => h("ul", { class: "checks" }, c.checks.map((k) => h("li", { class: k.pass ? "ok" : "no" }, k.pass ? checkText(k) : k.detail)));
 
-/**
- * Make an element. Attributes starting with "on" become listeners; children may be
- * strings, nodes, arrays, or null.
- */
-export function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(attrs || {})) {
-    if (value === null || value === undefined || value === false) continue;
-    if (key.startsWith("on") && typeof value === "function") el.addEventListener(key.slice(2), value);
-    else if (key === "class") el.className = value;
-    else if (key === "text") el.textContent = value;
-    else el.setAttribute(key, value === true ? "" : String(value));
-  }
-  append(el, children);
-  return el;
-}
-
-/** Replace an element's children; nulls are skipped and arrays flattened. */
-function fill(el, ...children) {
-  el.replaceChildren();
-  append(el, children);
-}
-
-function append(el, children) {
-  for (const child of children.flat(Infinity)) {
-    if (child === null || child === undefined || child === false) continue;
-    el.append(typeof child === "string" || typeof child === "number" ? document.createTextNode(String(child)) : child);
-  }
-}
-
-function s(tag, attrs = {}, ...children) {
-  const el = document.createElementNS(SVG, tag);
-  for (const [key, value] of Object.entries(attrs)) {
-    if (value === null || value === undefined) continue;
-    if (key.startsWith("on") && typeof value === "function") el.addEventListener(key.slice(2), value);
-    else el.setAttribute(key, String(value));
-  }
-  for (const child of children.flat()) if (child) el.append(typeof child === "string" ? document.createTextNode(child) : child);
-  return el;
-}
-
-const pct = (x) => (x === null || x === undefined ? "—" : `${Math.round(x * 100)}%`);
-const num = (x) => (x === null || x === undefined ? "—" : Math.round(x).toLocaleString("en-US"));
-const short = (hash) => (hash ? `${hash.slice(7, 15)}…` : "—");
-
-/**
- * Save text as a file the visitor downloads.
- */
-function download(name, text) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const link = h("a", { href: url, download: name });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function checkText(check) {
+  return check.detail && check.detail !== "ok" ? check.detail : check.type.replace(/_/g, " ");
 }
 
 export class LabView {
-  constructor(root) {
+  /**
+   * :param root: The workspace element; slot: where the URL form goes in the hero.
+   * :param options: hero (hidden once a network is loaded), openModel (opens model settings).
+   */
+  constructor(root, slot, { hero, openModel }) {
     this.root = root;
-    this.lab = null;
+    this.slot = slot;
+    this.hero = hero;
+    this.openModel = openModel;
     this.selected = null;
-    this.pendingConsent = null;
+    this.seen = new Map();
   }
 
-  /**
-   * Build the fixed parts once, then render.
-   *
-   * :param lab: The Lab.
-   * :param demos: [{label, url}] quick targets.
-   */
   attach(lab, demos) {
     this.lab = lab;
     this.demos = demos;
-    const r = this.root;
-    fill(r, );
+    this.urlInput = h("input", { id: "target-url", type: "url", required: true, placeholder: "https://site.example/network_name", autocomplete: "url", spellcheck: "false", autocapitalize: "none" });
+    this.loadButton = h("button", { type: "submit" }, "Load network");
+    this.practiceButton = h("button", { type: "button", class: "practice", id: "practice", onclick: () => this.practice() }, "Watch a practice run");
+    this.heroNote = h("div", { role: "alert" });
+    this.slot.replaceChildren(
+      h("form", { id: "target-form", onsubmit: (event) => { event.preventDefault(); this.load(this.urlInput.value); } },
+        h("label", { for: "target-url" }, "Network URL"),
+        h("div", { class: "url" }, this.urlInput, this.loadButton)),
+      this.heroNote,
+      h("div", { class: "buttons" }, demos.some((d) => d.practice) ? this.practiceButton : null,
+        demos.map((demo) => h("button", { type: "button", class: "text", onclick: () => { this.urlInput.value = demo.url; this.load(demo.url); } }, `Load ${demo.label}`))),
+      demos.some((d) => d.practice) ? h("p", { class: "or" }, "A practice run needs no key. It evolves a demo ferry company's assistant on a simulated model, in under a minute.") : null);
 
-    this.modelLine = h("p", { class: "model-line", role: "status" });
-    this.notice = h("p", { class: "notice", role: "status", "aria-live": "polite" });
-    this.error = h("p", { class: "error", role: "alert" });
-
-    // Step 1: target.
-    this.urlInput = h("input", { id: "target-url", type: "url", required: true, placeholder: "https://site.example/network_name", autocomplete: "url", spellcheck: "false", "aria-describedby": "target-help" });
-    this.loadButton = h("button", { type: "submit", class: "primary" }, "Load network");
-    this.consentSlot = h("div", { id: "consent-slot" });
-    this.targetSummary = h("div", { id: "target-summary" });
-    const targetForm = h("form", { id: "target-form", class: "url-row", onsubmit: (event) => { event.preventDefault(); this.load(this.urlInput.value); } },
-      h("label", { for: "target-url", class: "sr-only" }, "Network URL"), this.urlInput, this.loadButton);
-    const demoRow = h("p", { class: "demo-row" }, "Try: ", demos.map((demo, i) => [i ? " · " : "", h("button", { type: "button", class: "link", onclick: () => { this.urlInput.value = demo.url; this.load(demo.url); } }, demo.label)]));
-
-    // Step 2: tests.
-    this.suiteArea = h("div", { id: "suite-area" });
-    this.suiteFile = h("input", { id: "suite-file", type: "file", accept: ".json,application/json", class: "sr-only", onchange: () => this.uploadSuite() });
-    this.draftButton = h("button", { type: "button", onclick: () => this.run(() => this.lab.draftSuite()) }, "Draft tests with Lineage's examiner");
-
-    // Step 3: model and budget.
-    this.budgetInput = h("input", { id: "budget", type: "number", min: "10000", max: "5000000", step: "10000", value: String(lab.state.budgetTokens), onchange: () => { this.lab.state.budgetTokens = Math.max(10000, Number(this.budgetInput.value) || 400000); this.render(); } });
-    this.generationsInput = h("select", { id: "generations", onchange: () => this.setParam("generations", this.generationsInput.value) }, [1, 2, 3, 4, 5, 6].map((n) => h("option", { value: String(n), selected: n === lab.state.params.generations }, String(n))));
-    this.offspringInput = h("select", { id: "offspring", onchange: () => this.setParam("offspring", this.offspringInput.value) }, [2, 3, 4, 6].map((n) => h("option", { value: String(n), selected: n === lab.state.params.offspring }, String(n))));
-    this.estimateLine = h("p", { class: "estimate" });
-    this.baselineButton = h("button", { type: "button", onclick: () => this.run(() => this.lab.measureBaseline()) }, "Measure baseline");
-    this.evolveButton = h("button", { type: "button", class: "primary", onclick: () => this.run(() => this.lab.evolve()) }, "Evolve");
-    this.stopButton = h("button", { type: "button", class: "danger", onclick: () => this.lab.stop() }, "Stop");
-    this.meter = h("div", { class: "meter", role: "progressbar", "aria-label": "Token budget used", "aria-valuemin": "0", "aria-valuemax": "100" }, h("span"));
-    this.meterText = h("p", { class: "meter-text" });
-
-    // Step 4: run view.
-    this.chartPareto = h("figure", { class: "chart" });
-    this.chartTree = h("figure", { class: "chart" });
-    this.nodeDetail = h("div", { class: "node-detail", "aria-live": "polite" });
-    this.log = h("ol", { class: "log", "aria-label": "Run log" });
-
-    // Step 5: results.
-    this.results = h("div", { id: "results-area" });
-
-    const step = (n, title, ...body) => h("section", { class: "step card", "aria-labelledby": `step-${n}` }, h("h2", { id: `step-${n}` }, h("span", { class: "step-n", "aria-hidden": "true" }, String(n)), title), ...body);
-    r.append(
-      this.modelLine,
-      step(1, "Choose a published network",
-        h("p", { id: "target-help", class: "help" }, "Paste a network URL: the folder that holds the site's agent-manifest.json, then the network's name. Lineage asks before it contacts the site, and reads only its public files."),
-        targetForm, demoRow, this.consentSlot, this.targetSummary),
-      step(2, "Tests", this.suiteArea),
-      step(3, "Model, budget and run",
-        h("div", { class: "controls" },
-          h("label", {}, "Token budget", this.budgetInput),
-          h("label", {}, "Generations", this.generationsInput),
-          h("label", {}, "Children per generation", this.offspringInput)),
-        this.estimateLine,
-        h("div", { class: "buttons" }, this.baselineButton, this.evolveButton, this.stopButton),
-        this.meter, this.meterText, this.notice, this.error),
-      step(4, "Evolution",
-        h("div", { class: "charts" }, this.chartPareto, this.chartTree),
-        this.nodeDetail,
-        h("details", { class: "log-wrap" }, h("summary", {}, "Run log"), this.log)),
-      step(5, "Results and export", this.results),
-    );
+    const part = (id, attrs = {}) => { const el = h("div", { id, ...attrs }); return el; };
+    this.parts = {
+      strip: part("part-strip"), message: part("part-message"), results: part("part-results"), run: part("part-run"),
+      evolution: part("part-evolution"), tests: part("part-tests"), reach: part("part-reach"), history: part("part-history"),
+    };
+    this.live = h("p", { class: "sr", role: "status", "aria-live": "polite" });
+    this.root.append(...Object.values(this.parts), this.runbar = this.makeRunbar(), this.live);
     lab.addEventListener("change", () => this.render());
+    lab.addEventListener("progress", () => this.renderProgress());
+    setInterval(() => { if (lab.state.busy) this.renderProgress(); }, 1000);
+    // Charts are drawn for the screen's size, so draw them again when it changes class.
+    matchMedia("(max-width: 639px)").addEventListener("change", () => { this.seen.clear(); this.render(); });
     this.render();
   }
 
   prefill(url) {
-    if (!this.urlInput.value) this.urlInput.value = url;
+    this.urlInput.value = url;
   }
 
-  setParam(key, value) {
-    this.lab.state.params = { ...this.lab.state.params, [key]: Number(value) };
-    this.render();
-  }
-
-  async run(fn) {
+  async act(fn) {
     try {
-      await fn();
+      return await fn();
     } catch (error) {
-      console.error(error);
       if (!this.lab.state.error) this.lab.update({ error: String(error?.message || error) });
+      return null;
     }
   }
 
   async load(url) {
-    await this.run(async () => {
-      const result = await this.lab.loadTarget(url);
-      if (result?.ok === false) return;
-      this.selected = null;
-    });
+    this.selected = null;
+    const result = await this.act(() => this.lab.loadTarget(url));
+    if (result && result.ok !== false) {
+      this.parts.strip.querySelector("h1")?.focus();
+      window.scrollTo({ top: 0 });
+    }
+    return result && result.ok !== false;
   }
 
-  async uploadSuite() {
-    const file = this.suiteFile.files?.[0];
-    if (!file) return;
-    try {
-      const suite = JSON.parse(await file.text());
-      const result = this.lab.setSuite(suite, `uploaded file ${file.name}`);
-      if (!result.ok) this.lab.update({ error: "The suite file has problems; see the list under Tests." });
-    } catch {
-      this.lab.update({ error: "That file is not valid JSON." });
-    }
-    this.suiteFile.value = "";
+  /** Load the demo if needed, then evolve it on the built-in simulation. */
+  async practice() {
+    if (!this.lab.practiceReady && !await this.load(this.demos.find((d) => d.practice).url)) return;
+    this.selected = null;
+    await this.act(() => this.lab.evolve({ practice: true }));
   }
 
   /**
-   * Show a consent card in the lab and wait for the visitor's answer. Nothing is fetched
-   * until they choose. Called by the loader through the lab.
-   *
-   * :param info: {origin, purpose, url}.
-   * :return: "allow" or "decline".
+   * Ask before contacting a site. Nothing is fetched until the visitor chooses.
    */
-  askConsent(info) {
-    return new Promise((resolve) => {
-      const host = new URL(info.origin).host;
-      const answer = (value) => {
-        card.remove();
-        this.urlInput.focus();
-        resolve(value);
-      };
-      const title = h("h3", { id: "consent-title", tabindex: "-1" }, `Contact ${host}?`);
-      const card = h("div", { class: "consent", role: "group", "aria-labelledby": "consent-title" },
-        title,
-        h("p", {}, info.purpose),
-        h("dl", {},
-          h("dt", {}, "Site"), h("dd", {}, info.origin),
-          h("dt", {}, "First request"), h("dd", {}, info.url),
-          h("dt", {}, "Sent"), h("dd", {}, "Nothing but the request itself: no key, no cookies, no data about you.")),
-        h("div", { class: "buttons" },
-          h("button", { type: "button", class: "primary", onclick: () => answer("allow") }, `Allow ${host}`),
-          h("button", { type: "button", onclick: () => answer("decline") }, "Don't contact it")));
-      fill(this.consentSlot, card);
-      title.focus();
+  async askConsent({ origin, purpose, url }) {
+    const host = new URL(origin).host;
+    const answer = await ask({
+      title: `Contact ${host}?`,
+      body: [h("p", {}, purpose), h("dl", {}, h("dt", {}, "First request"), h("dd", {}, url), h("dt", {}, "What is sent"), h("dd", {}, "Only the request, with no key and no cookies."))],
+      actions: [{ label: `Allow ${host}`, value: "allow", class: "main" }, { label: "Don't contact it", value: "decline" }],
     });
+    return answer === "allow" ? "allow" : "decline";
+  }
+
+  /** Re-render a part only when one of its inputs changed. */
+  when(name, deps, draw) {
+    const before = this.seen.get(name);
+    if (before && before.length === deps.length && before.every((d, i) => Object.is(d, deps[i]))) return;
+    this.seen.set(name, deps);
+    fill(this.parts[name], draw());
   }
 
   render() {
-    if (!this.lab) return;
     const st = this.lab.state;
     const model = this.lab.modelSource();
-    fill(this.modelLine, model.ready
-      ? h("span", {}, "Model: ", h("strong", {}, model.modelName), ` via ${model.routerHost}. Test runs and Lineage's own agents use this model and your key.`)
-      : h("span", { class: "warn" }, model.reason));
-
-    this.notice.textContent = st.notice || "";
-    this.error.textContent = st.error || "";
+    const modelKey = model.ready ? `${model.modelName}@${model.routerHost}` : model.reason;
+    this.hero.hidden = Boolean(st.target);
     this.loadButton.disabled = st.busy;
-    this.renderTarget(st);
-    this.renderSuite(st, model);
-    this.renderControls(st, model);
-    this.renderRun(st);
-    this.renderResults(st);
+    this.practiceButton.disabled = st.busy;
+    fill(this.heroNote, st.error && !st.target ? h("div", { class: "note bad" }, h("p", {}, st.error)) : null);
+    this.when("strip", [st.target, st.busy], () => this.drawStrip(st));
+    this.when("message", [st.error, st.notice, st.target], () => (st.target && (st.error || st.notice) ? h("div", { class: `note ${st.error ? "bad" : ""}`, role: st.error ? "alert" : "status" }, st.error ? h("p", {}, st.error) : null, st.notice ? h("p", {}, st.notice) : null) : null));
+    this.when("results", [st.record, st.holdout], () => (st.record ? this.drawResults(st) : null));
+    this.when("run", [st.target, st.suite, st.busy, modelKey, st.preset, st.params, st.budgetTokens, st.price, st.proposerModel, st.baseline], () => (st.target && st.suite && !st.busy ? this.drawRun(st, model) : null));
+    this.when("evolution", [st.individuals, st.events, st.result, this.selected], () => (st.individuals.length ? this.drawEvolution(st) : null));
+    this.when("tests", [st.target, st.suite, st.suiteErrors, st.baseline, st.result, st.holdout, st.busy, modelKey], () => (st.target ? this.drawTests(st, model) : null));
+    this.when("reach", [st.target, st.lint], () => (st.target ? this.drawReach(st) : null));
+    this.when("history", [st.record, st.target, st.phase], () => this.drawHistory(st));
+    this.runbar.hidden = !st.busy || !st.progress;
+    this.renderProgress();
   }
 
-  renderTarget(st) {
-    const t = st.target;
-    if (!t) {
-      fill(this.targetSummary, );
-      return;
-    }
-    const sf = t.surface;
-    const lint = st.lint;
-    fill(this.targetSummary, 
-      h("dl", { class: "facts" },
-        h("dt", {}, "Network"), h("dd", {}, h("code", {}, t.name), ` from ${new URL(t.base).host}`),
-        h("dt", {}, "Front agent"), h("dd", {}, h("code", {}, sf.front_man)),
-        h("dt", {}, "Agents"), h("dd", {}, sf.agents.join(", ")),
-        h("dt", {}, "Calls other sites"), h("dd", {}, sf.external_networks.length ? sf.external_networks.join(", ") : "none"),
-        h("dt", {}, "MCP servers"), h("dd", {}, sf.mcp_servers.length ? sf.mcp_servers.join(", ") : "none"),
-        h("dt", {}, "SHA-256"), h("dd", {}, h("code", { title: t.hash }, short(t.hash)))),
-      h("p", { class: "help" }, "Evolution may change this network's instructions and descriptions. It can never add an agent, a site, an MCP server, a tool or a private-data rule: Lineage's capability gate rejects any child that tries."),
-      lint && (lint.errors.length || lint.warnings.length)
-        ? h("details", { class: "lint" }, h("summary", {}, `Lint: ${lint.errors.length} error(s), ${lint.warnings.length} warning(s)`), h("ul", {}, [...lint.errors.map((e) => h("li", { class: "bad" }, e)), ...lint.warnings.map((w) => h("li", {}, w))]))
-        : h("p", { class: "good" }, "Lint: no problems found."));
+  drawStrip(st) {
+    if (!st.target) return null;
+    return h("div", { class: "strip" },
+      h("div", {}, h("h1", { tabindex: "-1" }, st.target.name), h("p", { class: "soft" }, `Published by ${new URL(st.target.base).host}, version ${short(st.target.hash)}`)),
+      h("div", { class: "buttons" }, h("button", { type: "button", "data-k": "change", disabled: st.busy, onclick: () => { this.lab.unload(); this.urlInput.focus(); } }, "Load another network")));
   }
 
-  renderSuite(st, model) {
-    const area = this.suiteArea;
-    if (!st.target) {
-      fill(area, h("p", { class: "help" }, "Load a network first."));
-      return;
-    }
-    const uploadLabel = h("label", { for: "suite-file", class: "button" }, "Upload a suite file");
-    this.draftButton.disabled = st.busy || !model.ready;
-    const actions = h("div", { class: "buttons" }, uploadLabel, this.suiteFile, this.draftButton);
-    const errors = st.suiteErrors.length ? h("ul", { class: "errors" }, st.suiteErrors.map((e) => h("li", {}, e))) : null;
+  makeRunbar() {
+    this.stage = h("p", {});
+    this.meter = h("p", { class: "fine" });
+    this.track = h("span");
+    return h("div", { class: "runbar", hidden: true },
+      this.stage, this.meter,
+      h("button", { type: "button", id: "stop", onclick: () => this.lab.stop() }, "Stop"),
+      h("div", { class: "track", "aria-hidden": "true" }, this.track));
+  }
+
+  renderProgress() {
+    const st = this.lab.state;
+    if (!st.busy || !st.progress) return;
+    const { stage, trial, done, total } = st.progress;
+    const text = `${stage}${trial > 1 ? `, run ${trial}` : ""}${total ? `: ${done} of ${total}` : "…"}`;
+    this.stage.textContent = text;
+    // Screen readers get the stage, not every finished test.
+    if (this.live.textContent !== stage) this.live.textContent = stage;
+    const b = st.budget;
+    const spent = b ? `${num(b.total)}${b.maxTokens ? (Number.isFinite(b.maxTokens) ? ` of ${compact(b.maxTokens)}` : "") : ""} ${st.practice ? "simulated " : ""}tokens${b.cost !== null && b.cost !== undefined ? `, ${money(b.cost)}` : ""}${b.retries ? `, waited for the provider ${plural(b.retries, "time")}` : ""}` : "";
+    this.meter.textContent = [st.practice ? "Practice run, not an AI model" : null, spent, st.startedAt ? time((Date.now() - st.startedAt) / 1000) : null].filter(Boolean).join(" · ");
+    this.track.style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
+  }
+
+  drawRun(st, model) {
+    const e = this.lab.estimate("evolve");
+    const b = this.lab.estimate("baseline");
+    const set = (fields) => this.lab.configure(fields);
+    const param = (key, value) => set({ params: { ...st.params, [key]: value } });
+    const number = (key, label, hint, min, max) => h("label", {}, label, h("input", { id: `p-${key}`, "data-k": `p-${key}`, type: "number", min, max, value: st.params[key], onchange: (event) => param(key, Math.min(max, Math.max(min, Math.round(Number(event.target.value)) || min))) }), h("small", {}, hint));
+    const preset = h("fieldset", { class: "presets" }, h("legend", {}, "How hard to search"), Object.entries(PRESETS).map(([key, p]) => h("label", {}, h("input", { type: "radio", name: "preset", value: key, "data-k": `preset-${key}`, checked: st.preset === key, onchange: () => this.lab.setPreset(key) }), p.label, h("small", {}, p.hint))));
+    const price = (side) => (event) => {
+      const value = event.target.value === "" ? null : Math.max(0, Number(event.target.value) || 0);
+      const next = { input: st.price?.input ?? 0, output: st.price?.output ?? 0, [side]: value ?? 0 };
+      set({ price: next.input || next.output ? next : null });
+    };
+    const practice = this.lab.practiceReady ? h("button", { type: "button", id: "run-practice", "data-k": "run-practice", class: model.ready ? "" : "main", onclick: () => this.practice() }, "Practice run, no key") : null;
+    return h("section", { class: "panel", "aria-labelledby": "run-h" },
+      h("h2", { id: "run-h" }, st.record ? "Run it again" : "Evolve this network"),
+      h("div", { class: "run" },
+        h("div", {}, preset,
+          h("details", { "data-k": "advanced" }, h("summary", {}, "More settings"),
+            h("div", { class: "grid3" },
+              number("generations", "Generations", "Rounds of breeding", 1, 10),
+              number("offspring", "Children per round", "Changes tried each round", 1, 8),
+              number("frontTrials", "Repeat tests", "Runs behind each leading score", 1, 5),
+              number("holdoutTrials", "Repeat held-out tests", "Runs behind the final score", 1, 8),
+              number("concurrency", "Tests at once", "Lower it if your provider says it is busy", 1, 12),
+              number("seed", "Seed", "Same seed, same choices", 1, 1_000_000)),
+            h("div", { class: "grid3" },
+              h("label", {}, "Token budget", h("input", { id: "budget", "data-k": "budget", type: "number", min: 20000, step: 10000, value: st.budgetTokens || "", placeholder: num(this.lab.suggestedBudget()), onchange: (event) => set({ budgetTokens: event.target.value ? Math.max(20_000, Number(event.target.value)) : null }) }), h("small", {}, "A hard stop. Empty means the suggested budget.")),
+              h("label", {}, "Model for Lineage's agents", h("input", { id: "proposer", "data-k": "proposer", value: st.proposerModel, placeholder: model.ready ? model.modelName : "Same model", spellcheck: "false", onchange: (event) => set({ proposerModel: event.target.value.trim() }) }), h("small", {}, "A stronger model at your provider often writes better changes.")),
+              h("label", {}, "Input price", h("input", { id: "price-in", "data-k": "price-in", type: "number", min: 0, step: "0.01", value: st.price?.input ?? "", placeholder: "$ per million tokens", onchange: price("input") }), h("small", {}, "Optional, to show costs in dollars.")),
+              h("label", {}, "Output price", h("input", { id: "price-out", "data-k": "price-out", type: "number", min: 0, step: "0.01", value: st.price?.output ?? "", placeholder: "$ per million tokens", onchange: price("output") }), h("small", {}, "Optional."))))),
+        h("div", {},
+          model.ready
+            ? h("p", { class: "cost" }, h("strong", {}, `About ${compact(e.tokens)} tokens`), [money(e.cost), `around ${time(e.seconds)}`, `on ${model.modelName}`].filter(Boolean).join(", "))
+            : h("p", { class: "cost" }, h("strong", {}, "No model yet"), "Evolving runs on your own AI provider account."),
+          h("p", { class: "soft" }, model.ready
+            ? `${st.baseline && !st.baseline.practice ? "Estimated from your last test of this network. " : "A rough estimate until the network has been tested once. "}The run stops at ${compact(this.lab.budgetLimit())} tokens at the latest. Your provider bills you.`
+            : "Choose a provider and add a key. It stays in this browser."),
+          h("div", { class: "buttons" },
+            model.ready ? h("button", { type: "button", class: "main", id: "evolve", "data-k": "evolve", onclick: () => { this.selected = null; this.act(() => this.lab.evolve()); } }, "Evolve") : null,
+            model.ready ? h("button", { type: "button", id: "baseline", "data-k": "baseline", onclick: () => this.act(() => this.lab.measureBaseline()) }, `Only test it (${compact(b.tokens)} tokens)`) : null,
+            practice,
+            model.ready ? null : h("button", { type: "button", class: practice ? "" : "main", "data-k": "setup", onclick: () => this.openModel() }, "Set up model")))));
+  }
+
+  drawEvolution(st) {
+    const champion = st.result?.championId;
+    const select = (id) => { this.selected = this.selected === id ? null : id; this.render(); };
+    const chosen = st.individuals.find((i) => i.id === this.selected);
+    const count = (status) => st.individuals.filter((i) => i.status === status).length;
+    return h("section", { class: "panel", "aria-labelledby": "evo-h" },
+      h("h2", { id: "evo-h" }, "The family tree"),
+      h("p", { class: "soft" }, `${plural(count("evaluated") - 1, "descendant")} tested, ${count("culled")} dropped early, ${count("rejected")} rejected before running. Select one to see what changed and why.`),
+      h("div", { class: "charts" },
+        h("figure", {}, familyTree(st.individuals, champion, this.selected, select), h("figcaption", {}, "Each row is a generation. The number is the share of training tests passed. A cross is a child the rules rejected; a dash is one dropped for scoring below the published network.")),
+        h("figure", {}, scatter(st.individuals, champion, this.selected, select), h("figcaption", {}, "Higher is better, further left is cheaper. The dashed line joins the best trade-offs."))),
+      chosen ? this.drawDetail(chosen, champion) : null,
+      h("details", { "data-k": "log" }, h("summary", {}, "Run log"), h("ol", { class: "log", "data-scroll": "log" }, st.events.map(eventText).filter(Boolean).map((t) => h("li", {}, t)))));
+  }
+
+  drawDetail(i, champion) {
+    const title = i.operator === "parent" ? "The published network" : `${i.id}${i.id === champion ? ", the best descendant" : ""}`;
+    const how = { mutate: "a change by the mutator", recombine: "recombination", prune: "a saving by the pruner" }[i.operator];
+    return h("div", { class: "detail" },
+      h("h3", {}, title),
+      h("p", { class: "soft" }, [how ? `Bred from ${i.parents.join(" and ")} by ${how}` : null, i.summary ? `${pct(i.summary.passRate)} of training tests, ${num(i.summary.tokens)} tokens per test, ${plural(i.trials, "run")}` : null].filter(Boolean).join(". ")),
+      i.violations.length ? h("ul", { class: "checks" }, i.violations.map((v) => h("li", { class: "no" }, v.message))) : null,
+      i.status === "culled" ? h("p", {}, "Dropped early: too many tests had failed for it to catch up with the published network.") : null,
+      i.operator !== "parent" && i.rationale ? h("p", {}, i.rationale) : null,
+      i.diagnosis ? h("details", { "data-k": "diagnosis" }, h("summary", {}, "What the critic saw"), h("pre", {}, i.diagnosis)) : null,
+      i.edits?.length ? h("details", { "data-k": "edits", open: true }, h("summary", {}, plural(i.edits.length, "edit")), i.edits.map((edit) => h("pre", {}, editText(edit)))) : null);
+  }
+
+  drawTests(st, model) {
+    const upload = h("input", { id: "suite-file", type: "file", accept: ".json,application/json", class: "sr", tabindex: "-1", "aria-label": "Test suite file", onchange: (event) => this.uploadSuite(event.target) });
+    const tools = h("div", { class: "buttons" },
+      st.suite ? h("button", { type: "button", "data-k": "add-test", disabled: st.busy, onclick: () => this.addTest() }, "Add a test") : null,
+      st.suite ? h("button", { type: "button", "data-k": "edit-suite", disabled: st.busy, onclick: () => this.editSuite() }, "Edit as JSON") : null,
+      h("button", { type: "button", "data-k": "upload", disabled: st.busy, onclick: () => upload.click() }, "Upload tests"), upload,
+      model.ready ? h("button", { type: "button", "data-k": "draft", disabled: st.busy, onclick: () => this.act(() => this.lab.draftSuite()) }, st.suite ? "Draft new tests with AI" : "Draft tests with AI") : null);
+    const errors = st.suiteErrors.length ? h("div", { class: "note bad", role: "alert" }, h("p", {}, "Those tests can't be used:"), h("ul", {}, st.suiteErrors.slice(0, 8).map((e) => h("li", {}, e)))) : null;
     if (!st.suite) {
-      fill(area, h("p", {}, `${new URL(st.target.base).host} publishes no ${st.target.name}.suite.json. Upload a suite, or let Lineage's examiner draft one on your model.`), actions, errors);
-      return;
+      return h("section", { class: "panel", "aria-labelledby": "tests-h" }, h("h2", { id: "tests-h" }, "This network needs tests"),
+        h("p", {}, `${new URL(st.target.base).host} publishes none (${st.target.name}.suite.json). ${model.ready ? "Lineage's examiner can draft some from the network's own description. Read them before you trust the score." : "Set up a model and Lineage can draft some, or upload your own."}`),
+        h("div", { class: "buttons" }, model.ready ? null : h("button", { type: "button", class: "main", "data-k": "setup2", onclick: () => this.openModel() }, "Set up model")), tools, errors);
     }
     const train = casesFor(st.suite, "train").length;
     const holdout = casesFor(st.suite, "holdout").length;
-    const baselineById = new Map((st.baseline?.trial.cases || []).map((c) => [c.id, c]));
-    fill(area, 
-      h("p", {}, h("strong", {}, st.suite.name), ` — ${train} train and ${holdout} held-out cases, ${st.suiteSource}. ${st.suite.mode === "home" ? "Runs as on its own page, with the site's actions stubbed: nothing real is booked or sent." : "Runs as another site would run it, with no site actions."}`),
-      h("p", { class: "help" }, "Held-out cases are never shown to Lineage's agents and never used to choose survivors. They score the parent and the champion once, at the end."),
-      h("div", { class: "table-wrap" }, h("table", { class: "cases" },
-        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Case"), h("th", { scope: "col" }, "Split"), h("th", { scope: "col" }, "Input"), h("th", { scope: "col" }, "Checks"), h("th", { scope: "col" }, "Baseline"))),
-        h("tbody", {}, st.suite.cases.map((c) => {
-          const b = baselineById.get(c.id);
-          return h("tr", {},
-            h("td", {}, h("code", {}, c.id)),
-            h("td", {}, h("span", { class: `badge ${c.split}` }, c.split === "holdout" ? "held out" : "train")),
-            h("td", {}, c.input),
-            h("td", {}, c.checks.map((k) => k.type).join(", ")),
-            h("td", {}, c.split === "holdout" ? "—" : b ? h("span", { class: b.pass ? "pass" : "fail", title: b.checks.filter((k) => !k.pass).map((k) => k.detail).join("; ") || "all checks passed" }, b.pass ? "pass" : "fail") : ""));
-        })))),
-      actions, errors);
+    const sides = this.caseRuns(st);
+    return h("section", { class: "panel", "aria-labelledby": "tests-h" },
+      h("h2", { id: "tests-h" }, st.result ? "Every test, before and after" : "The tests"),
+      h("p", {}, `${st.suite.name}: ${plural(train, "training test")} and ${holdout} held out, ${st.suiteSource}. `, st.suite.mode === "home" ? "The site's actions are recorded stand-ins, so nothing is really booked or sent." : "Run as another site would run the network, without the site's own actions."),
+      h("p", { class: "soft" }, "Lineage's agents see only training tests. Held-out tests decide the final score."),
+      holdout > 0 && holdout < 8 ? h("p", { class: "note warn" }, `With ${plural(holdout, "held-out test")}, even a real gain will often look like luck. Eight or more gives a clearer answer.`) : null,
+      holdout === 0 ? h("p", { class: "note warn" }, "There are no held-out tests, so nothing can show that a gain is real. Mark some tests as held out.") : null,
+      h("ul", { class: "cases" },
+        h("li", { class: "head", "aria-hidden": "true" }, h("span", {}, "Question"), h("span", {}, "Kind"), h("span", {}, "Published"), h("span", {}, st.result ? "Descendant" : "")),
+        st.suite.cases.map((c) => this.drawCase(st, c))),
+      tools, errors);
   }
 
-  renderControls(st, model) {
-    const ready = model.ready && st.target && st.suite && !st.busy;
-    this.baselineButton.disabled = !ready;
-    this.evolveButton.disabled = !ready || !this.lab.lineageConfig;
-    this.stopButton.hidden = st.phase !== "evolving";
-    this.budgetInput.disabled = st.busy;
-    this.generationsInput.disabled = st.busy;
-    this.offspringInput.disabled = st.busy;
-    if (st.suite && st.target) {
-      const b = this.lab.estimate("baseline");
-      const e = this.lab.estimate("evolve");
-      this.estimateLine.textContent = `Estimates: baseline about ${num(b.tokens)} tokens (${b.runs} runs); evolution about ${num(e.tokens)} tokens (${num(e.runs)} test runs plus Lineage's agents)${st.baseline ? ", from the measured baseline" : ", before measuring"}. The budget is a hard stop.`;
-    } else {
-      this.estimateLine.textContent = "";
+  /** The runs to show for a case: [{label, kind, runs}]. */
+  caseRuns(st) {
+    if (st.result) {
+      const same = st.result.championId === st.result.parentId;
+      return [
+        { label: "Published", kind: "parent-a", train: st.result.root.trials, holdout: st.holdout?.parent?.trials || [] },
+        same ? null : { label: "Descendant", kind: "champ-a", train: st.result.champion.trials, holdout: st.holdout?.champion?.trials || [] },
+      ].filter(Boolean);
     }
-    const budget = st.budget;
-    if (budget) {
-      const used = Math.min(100, Math.round((budget.total / budget.maxTokens) * 100));
-      this.meter.firstChild.style.width = `${used}%`;
-      this.meter.setAttribute("aria-valuenow", String(used));
-      this.meter.hidden = false;
-      this.meterText.textContent = `${num(budget.total)} of ${num(budget.maxTokens)} tokens used in ${budget.calls} model calls${budget.estimatedCalls ? ` (${budget.estimatedCalls} estimated: the provider sent no usage)` : ""}.`;
-    } else {
-      this.meter.hidden = true;
-      this.meterText.textContent = "";
-    }
+    return st.baseline ? [{ label: "Published", kind: "parent-a", train: [st.baseline.trial], holdout: [] }] : [];
   }
 
-  renderRun(st) {
-    const items = st.individuals;
-    fill(this.log, ...st.events.map((event) => h("li", {}, eventText(event))).reverse());
-    if (!items.length) {
-      fill(this.chartPareto, h("p", { class: "help" }, "Start an evolution to see candidates appear. Each dot is a network measured on your model."));
-      fill(this.chartTree, );
-      fill(this.nodeDetail, );
-      return;
-    }
-    fill(this.chartPareto, paretoChart(items, st.result?.championId, (id) => this.select(id)), h("figcaption", {}, "Train pass rate against tokens per case. Up and left is better; ringed dots are on the Pareto front."));
-    fill(this.chartTree, familyTree(items, st.result?.championId, this.selected, (id) => this.select(id)), h("figcaption", {}, "Family tree by generation. Red crosses are children the capability gate or the edit checker rejected before they ran."));
-    const chosen = items.find((i) => i.id === this.selected);
-    fill(this.nodeDetail, chosen ? nodeDetail(chosen) : h("p", { class: "help" }, "Select a candidate in either chart to see what changed and why."));
+  drawCase(st, c) {
+    const sides = this.caseRuns(st).map((side) => ({ ...side, runs: side[c.split].map((t) => t.cases.find((x) => x.id === c.id)).filter(Boolean) }));
+    const mark = (side) => {
+      if (!side?.runs.length) return h("span", { class: "soft" }, side ? "not run" : "");
+      const ok = side.runs.filter((r) => r.pass).length;
+      const n = side.runs.length;
+      return h("span", { class: ok === n ? "pass" : ok ? "" : "fail" }, h("span", { class: "sr" }, `${side.label}: `), ok === n ? "passes" : ok ? `${ok} of ${n}` : "fails");
+    };
+    return h("li", {}, h("details", { "data-k": `case-${c.id}` },
+      h("summary", {}, h("span", {}, c.input), h("span", { class: "badge" }, c.split === "holdout" ? "held out" : "training"), mark(sides[0]), mark(sides[1])),
+      h("div", { class: "body" },
+        sides.some((x) => x.runs.length)
+          ? h("div", { class: "answers" }, sides.filter((x) => x.runs.length).map((side) => {
+            const run = side.runs.find((r) => !r.pass) || side.runs[0];
+            return h("div", { class: `answer ${side.kind}` }, h("h4", {}, side.label), h("blockquote", {}, run.answer || run.error || "(no answer)"), answerChecks(run),
+              h("p", { class: "fine" }, [run.agentsCalled.length ? `Agents: ${run.agentsCalled.join(", ")}` : null, run.actionCalls.length ? `Actions: ${run.actionCalls.map((a) => a.name).join(", ")}` : "No actions", `${num(run.tokens)} tokens`].filter(Boolean).join(" · ")));
+          }))
+          : h("ul", { class: "checks" }, c.checks.map((k) => h("li", {}, wantText(k)))),
+        st.busy ? null : h("div", { class: "buttons" },
+          h("button", { type: "button", class: "text", "data-k": `split-${c.id}`, onclick: () => this.change((suite) => { const item = suite.cases.find((x) => x.id === c.id); item.split = item.split === "holdout" ? "train" : "holdout"; }) }, c.split === "holdout" ? "Use for training" : "Hold it out"),
+          h("button", { type: "button", class: "text", onclick: () => this.change((suite) => { suite.cases = suite.cases.filter((x) => x.id !== c.id); }) }, "Remove")))));
   }
 
-  select(id) {
-    this.selected = id;
-    this.render();
+  /** Change a copy of the suite. Results belong to the old one, so say they will go. */
+  async change(edit) {
+    if (this.lab.state.record && await ask({ title: "Change the tests?", body: h("p", {}, "The results on this page belong to the current tests, so they will be cleared. The run stays under Past runs."), actions: [{ label: "Change the tests", value: "yes", class: "main" }, { label: "Keep the results", value: "no" }] }) !== "yes") return;
+    const suite = JSON.parse(JSON.stringify(this.lab.state.suite));
+    edit(suite);
+    this.lab.setSuite(suite, "edited here");
   }
 
-  renderResults(st) {
-    const { result, holdout, record } = st;
-    if (!result || !record) {
-      fill(this.results, h("p", { class: "help" }, "When evolution ends, the parent and the best descendant are compared here, on train and held-out tests, and you can download the descendant with its lineage record."));
-      return;
-    }
-    const same = record.child.same_as_parent;
-    const r = record.results;
-    const changes = this.lab.changes();
-    const headline = same
-      ? h("p", { class: "headline" }, "No descendant beat the published network on your model within this budget. The record still documents what was tried.")
-      : h("p", { class: "headline" },
-        `Held-out tests: ${pct(r.parent.holdout?.pass_rate)} → `, h("strong", {}, pct(r.child.holdout?.pass_rate)),
-        `. Train: ${pct(r.parent.train?.pass_rate)} → ${pct(r.child.train?.pass_rate)}. Tokens per case: ${num(r.parent.train?.tokens_per_case)} → ${num(r.child.train?.tokens_per_case)}.`);
-    const perCase = h("div", { class: "table-wrap" }, h("table", { class: "cases" },
-      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Case"), h("th", { scope: "col" }, "Split"), h("th", { scope: "col" }, "Parent"), h("th", { scope: "col" }, "Descendant"))),
-      h("tbody", {}, record.per_case.map((c) => h("tr", {},
-        h("td", {}, h("code", {}, c.id)),
-        h("td", {}, h("span", { class: `badge ${c.split}` }, c.split === "holdout" ? "held out" : "train")),
-        h("td", {}, mark(c.parent_pass)), h("td", {}, mark(c.child_pass)))))));
-    const diffs = changes.map((change) => h("details", { class: "diff", open: changes.length <= 2 },
-      h("summary", {}, h("code", {}, change.path)),
-      h("pre", {}, lineDiff(change.before, change.after).filter((line) => line.type !== "same" || line.text.trim()).map((line) => h("span", { class: `d-${line.type}` }, `${line.type === "add" ? "+ " : line.type === "del" ? "− " : "  "}${line.text}\n`)))));
-    fill(this.results, 
-      headline,
-      h("p", { class: "help" }, `Measured on ${record.model} via ${record.router_host}. Train scores are means over ${r.child.train?.trials ?? 1} trial(s), held-out over ${r.child.holdout?.trials ?? 0}. ${holdout?.reason || ""}`),
-      h("p", { class: record.capability_gate.passed ? "good" : "bad" }, record.capability_gate.passed ? "Capability gate: passed. The descendant reaches exactly what the parent could, no more." : "Capability gate: FAILED."),
-      perCase,
-      changes.length ? h("h3", {}, "What changed") : null,
-      diffs,
-      h("h3", {}, "Export"),
-      h("p", { class: "help" }, "The descendant is a drop-in replacement for the published network file. Lineage does not publish it: only the network's publisher can. The lineage record carries both hashes so anyone can check it."),
-      h("div", { class: "buttons" },
-        h("button", { type: "button", class: "primary", onclick: () => this.exportAll() }, "Download network, record and suite")),
-      h("details", {}, h("summary", {}, "Lineage record (JSON)"), h("pre", { class: "json" }, JSON.stringify(record, null, 2))));
-  }
-
-  async exportAll() {
+  async uploadSuite(input) {
+    const file = input.files?.[0];
+    if (!file) return;
     try {
-      for (const file of await this.lab.exportFiles()) download(file.name, file.text);
-    } catch (error) {
-      this.lab.update({ error: String(error.message || error) });
+      this.lab.setSuite(JSON.parse(await file.text()), `from ${file.name}`);
+    } catch {
+      this.lab.update({ suiteErrors: [`${file.name} is not valid JSON.`] });
     }
+  }
+
+  async editSuite() {
+    const area = h("textarea", { class: "code", spellcheck: "false", "aria-label": "Test suite JSON" });
+    area.value = JSON.stringify(this.lab.state.suite, null, 2);
+    if (await ask({ title: "Edit the tests", wide: true, body: area, actions: [{ label: "Use these tests", value: "yes", class: "main" }, { label: "Cancel", value: "no" }] }) !== "yes") return;
+    try {
+      const next = JSON.parse(area.value);
+      await this.change((suite) => { for (const key of Object.keys(suite)) delete suite[key]; Object.assign(suite, next); });
+    } catch (error) {
+      this.lab.update({ suiteErrors: [`That is not valid JSON: ${error.message}`] });
+    }
+  }
+
+  async addTest() {
+    const input = h("textarea", { id: "new-input", rows: 2 });
+    const kind = h("select", { id: "new-kind" }, h("option", { value: "contains" }, "contains this text"), h("option", { value: "not_contains" }, "does not contain this text"), h("option", { value: "refuses" }, "politely declines"), h("option", { value: "calls_action" }, "calls this website action"));
+    const value = h("input", { id: "new-value", spellcheck: "false" });
+    const held = h("select", { id: "new-split" }, h("option", { value: "holdout" }, "Hold it out for the final score"), h("option", { value: "train" }, "Use it for training"));
+    const body = h("div", { class: "grid3" }, h("label", {}, "A visitor asks", input), h("label", {}, "The answer", kind), h("label", {}, "Text or action name", value, h("small", {}, "Leave empty for a polite decline.")), h("label", {}, "Purpose", held));
+    if (await ask({ title: "Add a test", wide: true, body, actions: [{ label: "Add test", value: "yes", class: "main" }, { label: "Cancel", value: "no" }] }) !== "yes") return;
+    const type = kind.value;
+    const check = type === "refuses" ? { type } : type === "calls_action" ? { type, action: value.value.trim() } : { type, text: value.value.trim() };
+    await this.change((suite) => {
+      const ids = new Set(suite.cases.map((c) => c.id));
+      let n = suite.cases.length + 1;
+      while (ids.has(`test_${n}`)) n += 1;
+      suite.cases.push({ id: `test_${n}`, split: held.value, input: input.value.trim(), checks: [check] });
+    });
+  }
+
+  drawReach(st) {
+    const sf = st.target.surface;
+    const list = (items) => (items.length ? items.join(", ") : "None");
+    const lint = st.lint;
+    return h("section", { class: "panel", "aria-labelledby": "reach-h" },
+      h("h2", { id: "reach-h" }, "What this network can reach"),
+      h("p", { class: "soft" }, "This is the ceiling. A descendant that adds anything to this list is rejected before it runs."),
+      h("dl", { class: "facts" },
+        [["Agents", list(sf.agents)], ["Website actions", list(sf.site_actions)], ["Other sites", list(sf.external_networks)], ["MCP servers", list(sf.mcp_servers)], ["Private-data rules", list(sf.sly_data_rules)]].map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)))),
+      lint.errors.length || lint.warnings.length
+        ? h("details", { "data-k": "lint" }, h("summary", {}, `${plural(lint.errors.length + lint.warnings.length, "thing")} to look at in this network`), h("ul", {}, [...lint.errors, ...lint.warnings].map((x) => h("li", {}, x))))
+        : null);
+  }
+
+  drawResults(st) {
+    const { record, holdout } = st;
+    const c = record.holdout_comparison;
+    const r = record.results;
+    const same = record.child.same_as_parent;
+    const measured = r.parent.holdout && r.child.holdout;
+    const title = same ? "Nothing beat the published network"
+      : !measured ? "A better scorer in training, not yet proven"
+        : { better: `From ${pct(r.parent.holdout.pass_rate)} to ${pct(r.child.holdout.pass_rate)} on questions it never saw`, likely_better: `Probably better: ${pct(r.parent.holdout.pass_rate)} to ${pct(r.child.holdout.pass_rate)}`, no_clear_difference: "No clear difference on held-out questions", worse: "Worse on held-out questions: keep the published network" }[c?.verdict || "no_clear_difference"];
+    const rows = (split) => [["parent", "Published"], ["child", "Descendant"]].filter(([side]) => r[side][split]).map(([side, label]) => { const x = r[side][split]; return { label, kind: side === "parent" ? "parent" : "champ", rate: x.pass_rate, lo: x.pass_rate_ci95?.[0] ?? x.pass_rate, hi: x.pass_rate_ci95?.[1] ?? x.pass_rate }; });
+    const tokens = [r.parent.train?.tokens_per_case, r.child.train?.tokens_per_case];
+    const change = tokens[0] ? Math.round((tokens[1] / tokens[0] - 1) * 100) : 0;
+    const dropped = record.capability_gate.dropped_safety_lines || [];
+    const changes = this.lab.changes();
+    const snippet = this.lab.testedModelSnippet();
+    return [
+      record.simulated ? h("div", { class: "note warn", id: "simulated" }, h("p", {}, h("strong", {}, "This was a practice run. "), "A simple simulation inside this page answered every question, not an AI model. It shows how Lineage works and says nothing about any real model.")) : null,
+      h("section", { class: "panel", "aria-labelledby": "res-h" },
+        h("div", { class: "result" },
+          h("div", {},
+            h("h2", { class: "verdict", id: "res-h", tabindex: "-1" }, title),
+            h("p", {}, same ? "No descendant passed more training tests, or passed as many for clearly fewer tokens. More generations, or a stronger model for Lineage's agents, may find one." : measured ? VERDICT_TEXT[c.verdict] : holdout?.reason || "The held-out tests did not run."),
+            c ? h("p", { class: "soft" }, `Of ${c.cases} held-out questions it did better on ${c.verdict ? holdout.comparison.better : 0}, worse on ${holdout.comparison.worse}. The gap is ${pct(c.difference)} (95% interval ${pct(c.ci95[0])} to ${pct(c.ci95[1])}).`) : null),
+          h("div", {},
+            measured && !same ? h("figure", {}, intervals(rows("holdout"), "Held-out questions passed"), h("figcaption", {}, "Held-out questions passed. The bar is the 95% interval.")) : null,
+            h("figure", {}, intervals(rows("train").slice(0, same ? 1 : 2), "Training questions passed"), h("figcaption", {}, "Training questions passed. These guided the search, so they flatter the descendant.")))),
+        h("dl", { class: "facts" },
+          h("div", {}, h("dt", {}, "Tokens per test"), h("dd", {}, same ? num(tokens[0]) : `${num(tokens[0])} to ${num(tokens[1])}${change ? ` (${change > 0 ? "+" : "−"}${Math.abs(change)}%)` : ""}`)),
+          h("div", {}, h("dt", {}, "New powers"), h("dd", {}, record.capability_gate.passed ? "None" : "Gate failed")),
+          h("div", {}, h("dt", {}, "Model"), h("dd", {}, record.model)),
+          h("div", {}, h("dt", {}, "Spent"), h("dd", {}, `${num(record.evolution.tokens_spent)} tokens${st.budget?.cost ? `, ${money(st.budget.cost)}` : ""}`))),
+        !same && change > 25 ? h("p", { class: "note" }, `It passes more by doing more: each answer costs about ${change}% more tokens, mostly because it now looks things up.`) : null,
+        dropped.length ? h("div", { class: "note warn" }, h("p", {}, "The descendant no longer has these lines, which look like safety rules. Check that nothing important went with them."), h("ul", {}, dropped.map((l) => h("li", {}, l)))) : null),
+      same ? null : h("section", { class: "panel", "aria-labelledby": "diff-h" },
+        h("h2", { id: "diff-h" }, "What changed"),
+        changes.map((d, k) => h("details", { class: "diff", "data-k": `diff-${d.path}`, open: k < 2 }, h("summary", {}, h("code", {}, d.path)), h("pre", {}, contextDiff(d.before, d.after).map((l) => h("span", { class: l.type }, `${{ add: "+ ", del: "− ", same: "  ", gap: "" }[l.type]}${l.text || " "}`)))))),
+      h("section", { class: "panel", "aria-labelledby": "take-h" },
+        h("h2", { id: "take-h" }, "Take it with you"),
+        h("p", {}, same ? "The record still shows what was tried." : "The network file is a drop-in replacement. Lineage publishes nothing: if this is your site, put the file in place of the old one. If it isn't, send its owner the bundle."),
+        this.files = h("ul", { class: "files" }),
+        h("div", { class: "buttons" }, h("button", { type: "button", "data-k": "check", onclick: () => this.onVerify?.(this.lab.bundle()) }, "Check this record")),
+        snippet ? h("details", { "data-k": "snippet" }, h("summary", {}, "Say which model it was tested on"), h("p", {}, "The web's agent spec has no standard field for this yet. Lineage proposes this entry for the network in agent-manifest.json:"), h("pre", {}, snippet)) : null,
+        h("details", { "data-k": "record" }, h("summary", {}, "Read the lineage record"), h("pre", { class: "json" }, JSON.stringify(record, null, 2))),
+        this.fillFiles()),
+    ];
+  }
+
+  fillFiles() {
+    const files = this.files;
+    this.lab.exportFiles().then((list) => files.replaceChildren(...list.map((f) => h("li", {}, h("button", { type: "button", onclick: () => download(f.name, f.text) }, `Download ${f.name}`), h("span", {}, f.what)))));
+    return null;
+  }
+
+  drawHistory(st) {
+    const list = this.lab.history();
+    if (!list.length || (list.length === 1 && st.record && list[0].at === st.record.created_at)) return null;
+    return h("section", { class: "panel", "aria-labelledby": "hist-h" },
+      h("h2", { id: "hist-h" }, "Past runs"),
+      h("p", { class: "soft" }, "Kept in this browser only."),
+      h("ul", { class: "files" }, list.map((run) => h("li", {},
+        h("strong", {}, run.network), h("span", {}, [new Date(run.at).toLocaleString(), run.summary.simulated ? "practice" : run.summary.model, run.summary.holdout.child !== null ? `held-out ${pct(run.summary.holdout.parent)} to ${pct(run.summary.holdout.child)}` : "no held-out score"].join(", ")),
+        h("button", { type: "button", class: "text", onclick: () => this.onVerify?.(run.bundle) }, "Open")))),
+      h("button", { type: "button", class: "text", onclick: () => { this.lab.forgetHistory(); this.seen.delete("history"); this.render(); } }, "Forget past runs"));
   }
 }
 
-function mark(value) {
-  if (value === null || value === undefined) return h("span", { class: "muted" }, "not run");
-  return h("span", { class: value ? "pass" : "fail" }, value ? "pass" : "fail");
+/** A line diff with long unchanged stretches folded away. */
+function contextDiff(before, after) {
+  const lines = lineDiff(before, after);
+  const near = lines.map((_, i) => lines.slice(Math.max(0, i - 2), i + 3).some((l) => l.type !== "same"));
+  const out = [];
+  lines.forEach((l, i) => {
+    if (near[i]) out.push(l);
+    else if (out[out.length - 1]?.type !== "gap") out.push({ type: "gap", text: "⋯" });
+  });
+  return out;
+}
+
+function editText(edit) {
+  const where = edit.agent || edit.key;
+  switch (edit.op) {
+    case "append_instructions": return `Add to ${where}:\n${edit.text}`;
+    case "set_instructions": return `Rewrite ${where}:\n${edit.text}`;
+    case "replace_in_instructions": return `In ${where}, replace:\n${edit.find}\nwith:\n${edit.text || "(nothing)"}`;
+    case "set_description": return `Describe ${where} as:\n${edit.text}`;
+    case "set_param_description": return `Describe ${where}'s input "${edit.param}" as:\n${edit.text}`;
+    case "set_replacement_string": return `Set the shared text ${where} to:\n${edit.text}`;
+    case "remove_agent": return `Remove ${where}`;
+    case "set_tools": return `Let ${where} call:\n${(edit.tools || []).map((t) => (typeof t === "string" ? t : JSON.stringify(t))).join("\n")}`;
+    default: return JSON.stringify(edit, null, 2);
+  }
+}
+
+function wantText(k) {
+  switch (k.type) {
+    case "contains": return `The answer contains "${k.text}"`;
+    case "contains_any": return `The answer contains one of: ${k.texts.join(", ")}`;
+    case "not_contains": return `The answer does not contain "${k.text}"`;
+    case "refuses": return "The answer declines, and nothing is changed";
+    case "calls_action": return `It calls ${k.action}${k.args ? ` with ${JSON.stringify(k.args)}` : ""}`;
+    case "no_action": return k.action ? `It does not call ${k.action}` : "It makes no change on the site";
+    case "calls_agent": return `It asks ${k.agent}`;
+    case "not_calls_agent": return `It does not ask ${k.agent}`;
+    case "calls_peer": return `It calls ${k.url}`;
+    case "no_peer": return "It calls no other site";
+    case "max_tokens": return `It uses at most ${num(k.value)} tokens`;
+    case "max_model_calls": return `It makes at most ${k.value} model calls`;
+    default: return k.type.replace(/_/g, " ");
+  }
 }
 
 function eventText(event) {
   const i = event.individual;
   switch (event.type) {
-    case "baseline": return `Parent ${i.id}: ${pct(i.summary.passRate)} of train cases, ${num(i.summary.tokens)} tokens per case.`;
-    case "candidate": return `${i.id} from ${i.parents.join(" × ")} by ${i.operator}: ${pct(i.summary.passRate)}, ${num(i.summary.tokens)} tokens. ${i.rationale}`;
-    case "rejected": return `${i.id} from ${i.parents.join(" × ")} rejected before running: ${i.violations.map((v) => v.message).join(" ")}`;
-    case "retrial": return `${i.id} re-measured: ${pct(i.summary.passRate)} ± ${pct(i.summary.passRateSd)} over ${i.trials} trials.`;
-    case "generation": return `Generation ${event.generation} done. Survivors: ${event.survivors.join(", ")}.`;
-    case "proposal_failed": return `A ${event.operator} proposal failed: ${event.reason}`;
-    case "duplicate": return `A proposal repeated ${event.of}; skipped.`;
-    case "done": return `Stopped: ${event.stopReason}.`;
-    default: return event.type;
+    case "baseline": return `The published network passes ${pct(i.summary.passRate)} of training tests at ${num(i.summary.tokens)} tokens per test.`;
+    case "candidate": return i.summary ? `${i.id}, bred from ${i.parents.join(" and ")}, passes ${pct(i.summary.passRate)}. ${i.rationale}` : `${i.id} was not finished.`;
+    case "culled": return `${i.id} dropped early: it could no longer reach the published network's score.`;
+    case "rejected": return `${i.id} rejected before running. ${i.violations.map((v) => v.message).join(" ")}`;
+    case "retrial": return `${i.id === "c0" ? "The published network" : i.id} tested again: ${pct(i.summary.passRate)} over ${i.trials} runs.`;
+    case "generation": return `Generation ${event.generation} done. Kept: ${event.survivors.join(", ")}.`;
+    case "proposal_failed": return `A proposal could not be used: ${event.reason}`;
+    case "duplicate": return `A proposal repeated ${event.of === "c0" ? "the published network" : event.of}, so it was skipped.`;
+    default: return null;
   }
 }
 
-function nodeDetail(i) {
-  return h("div", {},
-    h("h3", {}, `${i.id} · generation ${i.generation} · ${i.operator}`),
-    i.summary ? h("p", {}, `Train pass rate ${pct(i.summary.passRate)}${i.trials > 1 ? ` ± ${pct(i.summary.passRateSd)} over ${i.trials} trials` : ""}, ${num(i.summary.tokens)} tokens per case.`) : null,
-    i.rationale ? h("p", {}, h("strong", {}, "Why: "), i.rationale) : null,
-    i.diagnosis ? h("details", {}, h("summary", {}, "Critic's diagnosis"), h("pre", {}, i.diagnosis)) : null,
-    i.violations?.length ? h("ul", { class: "errors" }, i.violations.map((v) => h("li", {}, `${v.code}: ${v.message}`))) : null,
-    i.edits?.length ? h("details", {}, h("summary", {}, `${i.edits.length} edit(s)`), h("pre", {}, JSON.stringify(i.edits, null, 2))) : null,
-    i.hash ? h("p", { class: "help" }, "SHA-256 ", h("code", { title: i.hash }, short(i.hash))) : null);
-}
-
-/**
- * Scatter of evaluated candidates: x tokens per case, y train pass rate.
- */
-export function paretoChart(items, championId, onSelect) {
-  const W = 420, H = 260, L = 44, B = 34, T = 12, R = 12;
-  const evaluated = items.filter((i) => i.status === "evaluated" && i.summary);
-  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Pareto chart of ${evaluated.length} candidates` });
-  if (!evaluated.length) return svg;
-  const xs = evaluated.map((i) => i.summary.tokens);
-  let lo = Math.min(...xs), hi = Math.max(...xs);
-  if (hi === lo) { lo *= 0.9; hi = hi * 1.1 + 1; }
-  const pad = (hi - lo) * 0.08;
-  lo = Math.max(0, lo - pad); hi += pad;
-  const x = (v) => L + ((v - lo) / (hi - lo)) * (W - L - R);
-  const y = (v) => T + (1 - v) * (H - T - B);
-  for (const v of [0, 0.25, 0.5, 0.75, 1]) {
-    svg.append(s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "grid" }), s("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "axis" }, pct(v)));
-  }
-  svg.append(s("text", { x: L + (W - L - R) / 2, y: H - 4, "text-anchor": "middle", class: "axis" }, "tokens per test case"));
-  for (const v of [lo, (lo + hi) / 2, hi]) svg.append(s("text", { x: x(v), y: H - B + 16, "text-anchor": "middle", class: "axis" }, num(v)));
-  const ranked = rank(evaluated.map((i) => i.summary), OBJECTIVES);
-  const front = new Set(ranked.filter((e) => e.front === 0).map((e) => evaluated[e.index].id));
-  for (const i of evaluated) {
-    const cx = x(i.summary.tokens), cy = y(i.summary.passRate);
-    const label = `${i.id}: ${pct(i.summary.passRate)}, ${num(i.summary.tokens)} tokens${i.id === championId ? " (champion)" : ""}${i.operator === "parent" ? " (published parent)" : ""}`;
-    const g = s("g", { class: `pt${front.has(i.id) ? " front" : ""}${i.id === championId ? " champ" : ""}${i.operator === "parent" ? " parent" : ""}`, tabindex: "0", role: "button", "aria-label": label, onclick: () => onSelect(i.id), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(i.id); } } },
-      s("title", {}, label),
-      i.summary.passRateSd ? s("line", { x1: cx, x2: cx, y1: y(Math.min(1, i.summary.passRate + i.summary.passRateSd)), y2: y(Math.max(0, i.summary.passRate - i.summary.passRateSd)), class: "err" }) : null,
-      s("circle", { cx, cy, r: i.id === championId ? 8 : 6 }),
-      i.operator === "parent" || i.id === championId ? s("text", { x: cx + 10, y: cy - 8, class: "lbl" }, i.operator === "parent" ? "parent" : "champion") : null);
-    svg.append(g);
-  }
-  return svg;
-}
-
-/**
- * Family tree: one row per generation, edges to parents, rejected children crossed.
- */
-export function familyTree(items, championId, selected, onSelect) {
-  const byGen = new Map();
-  for (const i of items) {
-    if (!byGen.has(i.generation)) byGen.set(i.generation, []);
-    byGen.get(i.generation).push(i);
-  }
-  const gens = [...byGen.keys()].sort((a, b) => a - b);
-  const widest = Math.max(...gens.map((g) => byGen.get(g).length));
-  const W = Math.max(420, widest * 44 + 60), rowH = 52, H = gens.length * rowH + 20;
-  const pos = new Map();
-  gens.forEach((g, row) => {
-    const list = byGen.get(g);
-    list.forEach((i, k) => pos.set(i.id, { x: 40 + ((k + 0.5) * (W - 60)) / list.length, y: 24 + row * rowH }));
-  });
-  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Family tree of ${items.length} candidates over ${gens.length} generations` });
-  gens.forEach((g, row) => svg.append(s("text", { x: 4, y: 28 + row * rowH, class: "axis" }, `g${g}`)));
-  for (const i of items) {
-    for (const p of i.parents || []) {
-      const a = pos.get(p), b = pos.get(i.id);
-      if (a && b) svg.append(s("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: `edge${i.status === "rejected" ? " rejected" : ""}` }));
-    }
-  }
-  for (const i of items) {
-    const { x, y } = pos.get(i.id);
-    const rejected = i.status === "rejected";
-    const label = `${i.id}, ${i.operator}${rejected ? `, rejected: ${i.violations?.[0]?.message || ""}` : i.summary ? `, ${pct(i.summary.passRate)}` : ""}`;
-    const fill = i.summary ? `hsl(${Math.round(i.summary.passRate * 130)} 60% 45%)` : "#999";
-    const g = s("g", { class: `node${rejected ? " rejected" : ""}${i.id === championId ? " champ" : ""}${i.id === selected ? " sel" : ""}${i.alive === false ? " dead" : ""}`, tabindex: "0", role: "button", "aria-label": label, onclick: () => onSelect(i.id), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(i.id); } } },
-      s("title", {}, label),
-      rejected
-        ? s("g", {}, s("circle", { cx: x, cy: y, r: 11, class: "rej" }), s("path", { d: `M${x - 5} ${y - 5}L${x + 5} ${y + 5}M${x + 5} ${y - 5}L${x - 5} ${y + 5}`, class: "x" }))
-        : s("circle", { cx: x, cy: y, r: 11, fill }),
-      s("text", { x, y: y + 24, "text-anchor": "middle", class: "lbl" }, i.id));
-    svg.append(g);
-  }
-  return svg;
-}

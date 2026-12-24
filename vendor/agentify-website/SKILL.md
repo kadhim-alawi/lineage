@@ -29,6 +29,9 @@ In the commands below, `SKILL_DIR` is the folder that contains this file.
 
 ## Workflow
 
+To give a site that already has an assistant the current runtime, follow "Update an existing
+site" in `references/bundle_and_hosting.md` instead of the steps below.
+
 ### 1. Inventory the site
 
 Read every page and script. Fill in the inventory table from
@@ -57,8 +60,12 @@ a dialog. Skip the checkpoint only if the user said to proceed without asking.
 
 Follow `references/network_design.md`. The defaults are:
 
-- one front agent that owns all `website_*` tools; add a specialist only for separate
-  knowledge, a separate system, or a separate workflow;
+- one front agent that lists all `website_*` tools; add a specialist only for separate
+  knowledge, a separate system, a separate workflow, or to keep actions that cannot be
+  undone away from the front agent ("How many agents" in `references/network_design.md`);
+- each action in `actions.agentTools` listed as `website_<action>` in the `tools` of each
+  agent that calls it: an agent gets no other website actions ("Each agent's website
+  actions" in `references/network_design.md`);
 - plain delegation with a `request` parameter, not AAOSA;
 - no `demo_mode`; facts only from tool results; a list of what the site cannot do;
 - shared rules in `commondefs.replacement_strings`, with CRUSE rules on the front agent only;
@@ -108,7 +115,9 @@ Copy `templates/network.hocon` to `<out>/<network>.hocon`, and
 `bridge/action-bridge.html` and `bridge/agent-manifest.json`, which other agent sites
 load; do not edit those two. If the site calls
 partner sites, follow "Call a partner site" in `references/linking.md`; otherwise delete
-the template's partner parts. Replace every `<...>` and `TODO`. The network name is the
+the template's partner parts. List each action in `actions.agentTools` as
+`website_<action>` in the `tools` of each agent that calls it, like the template's
+`website_<read_action>`. Replace every `<...>` and `TODO`. The network name is the
 `.hocon` file name and must be the same everywhere. Use the protocol name in
 `runtime/README.md` for `<protocol_name>`. Then build:
 
@@ -211,12 +220,10 @@ Tell the user:
   - `write` actions run without showing the visitor first, which the spec does not
     allow, so a model that follows text in a partner's answer could change the page's
     state without asking;
-  - every agent can see every `website_*` tool;
   - partners get only the actions `bridge/bridge-actions.js` shares with them. Without
     it, live availability and changes such as bookings stay on the site's own page;
   - each partner call runs on the visitor's key after the visitor agrees, at most 4 per
     message and 1 per partner, and costs more than the card's token estimate;
-  - a call over a limit still shows its card first, and allowing it only skips the call;
   - a partner that accepts the connection but never answers leaves the chat waiting,
     with no way to stop it except reloading the page;
   - the consent card shows only the first 140 characters of a request, and the partner
@@ -250,7 +257,7 @@ Tell the user:
 | --- | --- |
 | `references/network_design.md` | Inventory, agent count, delegation, instructions, worked example |
 | `references/site_actions.md` | Action registry, effects, receipts, what to test |
-| `references/bundle_and_hosting.md` | Output layout, manifest, mounting, providers, hosting, discovery |
+| `references/bundle_and_hosting.md` | Output layout, updating a site, manifest, mounting, providers, hosting, discovery |
 | `references/live_url_mode.md` | Companion assistant for a public URL without source |
 | `references/linking.md` | Calls between agent sites: the bridge, shared reads and writes, partner sites, checks |
 | `runtime/` | Browser runtime; copy into each site unchanged (see `runtime/README.md`) |

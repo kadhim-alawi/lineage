@@ -165,7 +165,7 @@ export function extractJson(text) {
  * :return: {pass, detail}.
  */
 export function evaluateCheck(check, run) {
-  const answer = run.answer || "";
+  const answer = run.shown || run.answer || "";
   switch (check.type) {
     case "calls_agent": {
       const pass = run.agentsCalled.includes(check.agent);

@@ -5,8 +5,9 @@
 // the expanded config (replacement strings filled in), the same config the runtime runs,
 // so a placeholder cannot smuggle in a new URL.
 
-import { AgentNetwork, validateNetwork, allowedDownstreamSly, allowedUpstreamSly } from "../runtime/kernel.js";
+import { AgentNetwork, validateNetwork, allowedDownstreamSly, allowedUpstreamSly, allowedFromDownstreamSly } from "../runtime/kernel.js";
 import { canonicalJson } from "./canonical.js";
+import { contentViolations } from "./content.js";
 
 /** Agent fields an edit may change. Everything else must stay as it is. */
 const TEXT_FIELDS = ["instructions", "command"];
@@ -36,6 +37,25 @@ function stripSchemaProse(schema) {
  */
 function refKey(ref) {
   return typeof ref === "string" ? ref : canonicalJson(ref);
+}
+
+/**
+ * The name of the site action a toolbox agent stands for, or null.
+ *
+ * :param agent: An agent spec.
+ * :return: "find_sailings" for {"toolbox": "website_find_sailings"}.
+ */
+export function siteActionOf(agent) {
+  const name = agent && typeof agent.toolbox === "string" && !agent.args?.url ? agent.toolbox : "";
+  return name.startsWith("website_") ? name.slice("website_".length) : null;
+}
+
+/** A private-context rule (a list, a map or true) as a list of comparable strings. */
+function slyKeys(rule) {
+  if (rule === true) return ["*"];
+  if (Array.isArray(rule)) return rule.filter((key) => typeof key === "string");
+  if (rule && typeof rule === "object") return Object.entries(rule).filter(([, to]) => to).map(([from, to]) => (to === true ? from : `${from}->${to}`));
+  return [];
 }
 
 /**
@@ -72,8 +92,9 @@ export function capabilitySurface(config, name) {
     }
     graph.set(agent.name, edges);
     if (agent.class || agent.toolbox) coded.add(canonicalJson({ name: agent.name, class: agent.class || null, toolbox: agent.toolbox || null, args: agent.args || null }));
-    for (const key of allowedDownstreamSly(agent) || []) sly.add(`down:${key}`);
-    for (const key of allowedUpstreamSly(agent) || []) sly.add(`up:${key}`);
+    for (const [way, rule] of [["down", allowedDownstreamSly(agent)], ["up", allowedUpstreamSly(agent)], ["back", allowedFromDownstreamSly(agent)]]) {
+      for (const key of slyKeys(rule)) sly.add(`${way}:${key}`);
+    }
   }
   return {
     name,
@@ -127,6 +148,8 @@ function reachable(graph, start) {
  *  - coded_tool: no coded or toolbox tool the parent did not have.
  *  - sly_data: no private-context allow rule the parent did not have.
  *  - links: no new link slot, and no changed link target.
+ *  - new_contact: no web address, email or phone number in any text that the parent's
+ *    text did not hold; hidden_text: no invisible characters (content.js).
  *  - fixed_field: nothing but instructions, command and descriptions changed on an agent,
  *    and nothing but descriptions, replacement strings and agent list changed at the top.
  *
@@ -235,6 +258,8 @@ export function checkCapabilities(parentConfig, childConfig, name, childName = n
     fail("fixed_field", "A network-level field changed (model, step limit, metadata, labels or links).");
   }
 
+  violations.push(...contentViolations(parent.expanded, child.expanded));
+
   return { ok: violations.length === 0, violations };
 }
 
@@ -245,12 +270,15 @@ export function checkCapabilities(parentConfig, childConfig, name, childName = n
  * :return: Plain JSON.
  */
 export function surfaceSummary(surface) {
+  const specs = surface.expanded.tools || [];
+  const actions = specs.map(siteActionOf).filter(Boolean);
   return {
     front_man: surface.frontMan,
-    agents: surface.agentNames,
+    agents: specs.filter((agent) => agent?.name && !siteActionOf(agent)).map((agent) => agent.name),
+    site_actions: actions.sort(),
     external_networks: [...surface.externals].sort(),
     mcp_servers: [...surface.mcp.keys()].sort(),
-    coded_tools: surface.coded.size,
+    coded_tools: surface.coded.size - actions.length,
     sly_data_rules: [...surface.sly].sort(),
   };
 }

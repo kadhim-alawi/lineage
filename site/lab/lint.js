@@ -2,7 +2,7 @@
 // Shared with other agent sites as the bridge read lint_network.
 
 import { AgentNetwork, validateNetwork } from "../runtime/kernel.js";
-import { capabilitySurface } from "./gate.js";
+import { capabilitySurface, siteActionOf } from "./gate.js";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -38,6 +38,7 @@ export function lintNetwork(config, name = "network") {
   for (const agent of agents) for (const ref of agent.tools || []) if (typeof ref === "string") called.add(ref);
   for (const agent of agents) {
     const label = agent.name;
+    if (siteActionOf(agent)) continue; // a website action, defined by the site
     if (agent.name !== front && !called.has(agent.name)) errors.push(`${label}: nothing calls this agent.`);
     if (agent.class || agent.toolbox) errors.push(`${label}: coded or toolbox tools do not run in a static browser bundle.`);
     if (!agent.class && !agent.toolbox && !agent.instructions) errors.push(`${label}: an LLM agent needs instructions.`);
@@ -53,7 +54,7 @@ export function lintNetwork(config, name = "network") {
       warnings.push(`${label}: instructions do not say to treat tool results as data.`);
     }
     if (/\{[A-Za-z0-9_]+\}/.test(agent.instructions || "")) warnings.push(`${label}: an unexpanded {placeholder} is left in the instructions.`);
-    for (const key of agent.allow?.to_downstream?.sly_data || []) if (key === "*") warnings.push(`${label}: forwards all private context ("*") downstream.`);
+    if (agent.allow?.to_downstream?.sly_data === true || agent.allow?.sly_data === true) warnings.push(`${label}: forwards all private context ("*") downstream.`);
   }
   const surface = capabilitySurface(config, name);
   for (const url of surface.externals) {
@@ -72,7 +73,7 @@ export function lintNetwork(config, name = "network") {
     summary: {
       network: name,
       front_man: front,
-      agents: names.length,
+      agents: agents.filter((a) => !siteActionOf(a)).length,
       external_networks: [...surface.externals],
       mcp_servers: [...surface.mcp.keys()],
       instruction_chars: agents.reduce((sum, a) => sum + (a.instructions || "").length, 0),

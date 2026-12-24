@@ -701,7 +701,7 @@ export class PartnerCheck {
     this.print("What the partner's network can reach. It runs in this site's visitor's browser, on the visitor's key, and its instructions read every request.");
     if (this.bridgeModule) {
       // Only a browser can run the module, so this check cannot list what it shares.
-      this.print(`Its bridge loads ${this.bridgeModule}. The partner's agents get the reads in it that list this site's origin or "*" in callerOrigins and are in the partner's actions.agentTools. Each runs in a hidden frame on the partner's origin.`);
+      this.print(`Its bridge loads ${this.bridgeModule}. The partner's agents get the reads in it that list this site's origin or "*" in callerOrigins, are in the partner's actions.agentTools, and that each agent lists in its tools. Each runs in a hidden frame on the partner's origin.`);
     } else {
       this.print("Its bridge shares no actions, so it gets none of the partner's website_* tools and answers only from its instructions.");
     }
@@ -784,7 +784,14 @@ export class PartnerCheck {
       return `coded tool ${ref}, which runs the partner's code in a sandbox`;
     }
     if (kind === "toolbox") {
-      const args = (network.getAgentSpec(ref) || {}).args || {};
+      const spec = network.getAgentSpec(ref) || {};
+      const args = spec.args || {};
+      // A toolbox agent with no URL whose toolbox is website_<action> names one of the
+      // partner's website actions (runtime/runner.js, buildToolTable). The agent gets it
+      // only if the partner's bridge shares it with this site.
+      if (typeof spec.toolbox === "string" && spec.toolbox.startsWith("website_") && !args.url) {
+        return `website action ${spec.toolbox.slice("website_".length)}, if the partner's bridge shares it with this site`;
+      }
       return `REST tool ${ref}: ${String(args.method || "GET").toUpperCase()} ${args.url || "(no URL)"}`;
     }
     if (kind === "link") {
