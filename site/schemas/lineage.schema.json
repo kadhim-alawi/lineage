@@ -97,6 +97,11 @@
             "home",
             "peer"
           ]
+        },
+        "scoring_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Scores from different versions are not comparable. Missing means 1."
         }
       }
     },
@@ -449,6 +454,13 @@
               "runs": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "failed_checks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Why runs failed, in words."
               }
             }
           },
@@ -469,6 +481,13 @@
               "runs": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "failed_checks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Why runs failed, in words."
               }
             }
           }

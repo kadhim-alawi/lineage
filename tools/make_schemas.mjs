@@ -50,7 +50,7 @@ const suite = {
 };
 
 const score = { type: ["object", "null"], properties: { pass_rate: rate, pass_rate_ci95: { type: ["array", "null"], items: { type: "number" }, minItems: 2, maxItems: 2 }, passed: count, runs: count, tokens_per_case: { type: ["number", "null"] } } };
-const cell = { type: ["object", "null"], required: ["passed", "runs"], properties: { passed: count, runs: count } };
+const cell = { type: ["object", "null"], required: ["passed", "runs"], properties: { passed: count, runs: count, failed_checks: { type: "array", items: { type: "string" }, description: "Why runs failed, in words." } } };
 const lineage = {
   $schema: "https://json-schema.org/draft/2020-12/schema", $id: `${BASE}lineage.schema.json`,
   title: "Lineage record, version 1",
@@ -60,7 +60,7 @@ const lineage = {
     lineage_version: { const: 1 }, created_at: { type: "string", format: "date-time" }, tool: { type: "string" },
     parent: { type: "object", required: ["network", "sha256"], properties: { url: { type: ["string", "null"] }, network: text, sha256: sha } },
     child: { type: "object", required: ["network", "sha256"], properties: { network: text, sha256: sha, same_as_parent: { type: "boolean" } } },
-    suite: { type: "object", required: ["name", "sha256"], properties: { name: text, sha256: sha, train_cases: count, holdout_cases: count, mode: { enum: ["home", "peer"] } } },
+    suite: { type: "object", required: ["name", "sha256"], properties: { name: text, sha256: sha, train_cases: count, holdout_cases: count, mode: { enum: ["home", "peer"] }, scoring_version: { type: "integer", minimum: 1, description: "Scores from different versions are not comparable. Missing means 1." } } },
     model: text, proposer_model: { type: "string" }, router_host: { type: ["string", "null"] },
     simulated: { type: "boolean", description: "True when a simulation answered instead of an AI model. Its scores mean nothing about real models." },
     evolution: { type: "object" },

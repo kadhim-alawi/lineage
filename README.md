@@ -18,6 +18,16 @@ Agent networks on the open web are plain files, so anyone can run one on their o
 - **Has a hard budget.** Parallel calls reserve tokens before they are sent, and the held-out tests' share is kept back. **Stop** cancels requests in flight.
 - **Can be checked.** The Verify page, or `lineage verify`, rebuilds the descendant from the parent edit by edit, recomputes every hash, runs the gate and leak check again, and can compare the parent with the live site. Scores are a claim until re-run, so Verify can run both networks again on *your* model.
 
+## Results
+
+| Date | Model | Suite | Training | Held out | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| 2027-01-01 | claude-sonnet-4-6 | v2 | 83% to 92% | 79% to 88% | No clear difference (p = 1) |
+
+[This run](results/2027-01-01-suite-v2.bundle.json) used the Quick setting. The winning edit tells the front agent to look departures up and not recall them. It fixed one training question ("last ferry back from Kelp Point") in both runs, and one held-out question of the same kind about another island, and broke nothing. One changed question in twelve is not evidence of a real gain. Each answer cost about 16% more tokens on the held-out questions.
+
+Reading the run also exposed two faults in suite v2, which could mark right answers wrong: "09:30, since the 07:30 doesn't run on Sundays" failed for naming 07:30, and "we don't sell season passes" did not count as declining. Suite v3 fixes both, and bundles now hold every answer so that tests can be judged too. The v2 scores above are left as they were measured, and are not comparable with v3.
+
 ## Command line
 
 The same code runs in Node 22 or later with no dependencies, so a site can refuse a bad change in its own CI.
@@ -101,7 +111,7 @@ The end-to-end tests drive Chromium across the origins: no request before consen
 
 ## Status and honest limits
 
-- No live model has been run from this repository. Every automated run uses a rule-based simulation. Its scores prove the machinery works and say nothing about how much a real model would gain.
+- One run on a real model so far, with no clear difference (see [Results](#results)). Every automated run uses a rule-based simulation, whose scores say nothing about real models.
 - The gate limits reach, not tone or truth. A descendant can still say something badly. Read the changes before you publish them; Lineage lists dropped lines that look like safety rules.
 - A record proves how a descendant was made. It does not prove its scores: re-run them.
 - With few held-out questions, a real gain can look like luck. Aim for eight or more.

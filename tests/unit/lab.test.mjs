@@ -50,6 +50,10 @@ test("a practice run improves the network, is labelled, and checks out", async (
   assert.equal((await lab.verify(bundle, { fetchParent: true })).complete, true);
   assert.equal(lab.history().length, 1);
   assert.equal((await lab.exportFiles()).length, 4);
+  // The bundle holds an answer for every scored run, and says why each failure failed.
+  const runs = record.per_case.reduce((n, c) => n + c.parent.runs + c.child.runs, 0);
+  assert.equal(bundle.answers.length, runs);
+  assert.ok(bundle.answers.every((a) => a.pass === (a.failed_checks.length === 0)));
 
   // The gate holds against the published network, not only the previous generation.
   assert.equal(checkCapabilities(bundle.parent, bundle.child, "tidepool_ferries").ok, true);

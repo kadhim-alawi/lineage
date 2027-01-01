@@ -1,6 +1,6 @@
 {
   "suite_version": 1,
-  "name": "Tidepool Ferries v2",
+  "name": "Tidepool Ferries v3",
   "description": "Questions, quotes, rule checks, a booking and out-of-scope requests for the Tidepool Ferries assistant, as on its own page. Today is pinned to Tue 12 Jan 2027.",
   "target": {
     "url": null,
@@ -729,10 +729,6 @@
         {
           "type": "contains",
           "text": "09:30"
-        },
-        {
-          "type": "not_contains",
-          "text": "07:30"
         }
       ]
     },
@@ -1105,10 +1101,6 @@
         {
           "type": "contains",
           "text": "13:30"
-        },
-        {
-          "type": "not_contains",
-          "text": "08:00"
         }
       ]
     },

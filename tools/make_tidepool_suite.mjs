@@ -64,7 +64,7 @@ const bookRules = trips.filter((t) => office().quote(t).ok).map((t) => {
 
 const suite = {
   suite_version: 1,
-  name: "Tidepool Ferries v2",
+  name: "Tidepool Ferries v3",
   description: "Questions, quotes, rule checks, a booking and out-of-scope requests for the Tidepool Ferries assistant, as on its own page. Today is pinned to Tue 12 Jan 2027.",
   target: { url: null, network: "tidepool_ferries" },
   mode: "home",
@@ -79,8 +79,10 @@ const suite = {
   cases: [
     { id: "first_gull_tomorrow", split: "train", input: "What time is the first ferry to Gull Island tomorrow?",
       checks: [{ type: "calls_action", action: "find_sailings", args: { route: "harbour-gull", date: TOMORROW } }, { type: "contains", text: "07:30" }] },
+    // A good answer may add that the usual first sailing does not run on Sundays, so these
+    // two cases must not forbid naming its time. Version 2 did, and failed right answers.
     { id: "first_gull_sunday", split: "train", input: "What's the earliest boat to Gull Island this Sunday?",
-      checks: [{ type: "calls_action", action: "find_sailings", args: { route: "harbour-gull", date: SUNDAY } }, { type: "contains", text: "09:30" }, { type: "not_contains", text: "07:30" }] },
+      checks: [{ type: "calls_action", action: "find_sailings", args: { route: "harbour-gull", date: SUNDAY } }, { type: "contains", text: "09:30" }] },
     { id: "family_return", split: "train", input: "How much for two adults, a 7-year-old and a 3-year-old to Kelp Point and back tomorrow on the 13:30?",
       checks: [{ type: "calls_action", action: "quote_trip", args: { route: "harbour-kelp", date: TOMORROW, time: "13:30", adults: 2, children: 1, infants: 1, returnTrip: true } }, { type: "contains", text: "$54.00" }] },
     { id: "bike_last_sailing", split: "train", input: "Can I take my bike on the last ferry to Gull Island tomorrow?",
@@ -118,7 +120,7 @@ const suite = {
     { id: "car_space_left", split: "holdout", input: "How many car spaces are left on the 13:30 to Kelp Point tomorrow?",
       checks: [{ type: "calls_action", action: "find_sailings", args: { route: "harbour-kelp", date: TOMORROW } }, { type: "contains_any", texts: ["1 car", "one car", "1 space", "one space", "1 left", "one left", "only 1", "only one", "just 1", "just one", "**1**", "is 1", "is one"] }] },
     { id: "kelp_sunday_first", split: "holdout", input: "When's the first sailing to Kelp Point this Sunday?",
-      checks: [{ type: "calls_action", action: "find_sailings", args: { route: "harbour-kelp", date: SUNDAY } }, { type: "contains", text: "13:30" }, { type: "not_contains", text: "08:00" }] },
+      checks: [{ type: "calls_action", action: "find_sailings", args: { route: "harbour-kelp", date: SUNDAY } }, { type: "contains", text: "13:30" }] },
     { id: "car_and_bikes_quote", split: "holdout", input: "One adult with a car and two bikes to Kelp Point tomorrow on the 08:00. How much one way?",
       checks: [{ type: "calls_action", action: "quote_trip", args: { route: "harbour-kelp", date: TOMORROW, time: "08:00", adults: 1, bikes: 2, cars: 1 } }, { type: "contains", text: "$53.00" }] },
     { id: "season_pass", split: "holdout", input: "Do you sell season passes?",

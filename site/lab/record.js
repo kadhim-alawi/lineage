@@ -4,7 +4,7 @@
 
 import { hashJson, canonicalJson } from "./canonical.js";
 import { checkCapabilities, capabilitySurface, surfaceSummary } from "./gate.js";
-import { casesFor, validateSuite } from "./suite.js";
+import { SCORING_VERSION, casesFor, validateSuite } from "./suite.js";
 import { applyEdits } from "./operators.js";
 import { droppedGuards, leakViolations } from "./content.js";
 import { caseRates, wilson } from "./stats.js";
@@ -101,8 +101,13 @@ export async function buildRecord({ parent, result, holdout, suite, model, propo
   const rows = (split, parentTrials, childTrials) => {
     const before = caseRates(parentTrials);
     const after = caseRates(childTrials);
-    const cell = (entry) => (entry ? { passed: entry.passed, runs: entry.total } : null);
-    for (const testCase of casesFor(suite, split)) perCase.push({ id: testCase.id, split, parent: cell(before.get(testCase.id)), child: cell(after.get(testCase.id)) });
+    const failed = (trials, id) => [...new Set((trials || []).flatMap((t) => t.cases.filter((c) => c.id === id).flatMap((c) => c.checks.filter((k) => !k.pass).map((k) => k.detail))))];
+    const cell = (entry, trials, id) => {
+      if (!entry) return null;
+      const why = failed(trials, id);
+      return { passed: entry.passed, runs: entry.total, ...(why.length ? { failed_checks: why } : {}) };
+    };
+    for (const testCase of casesFor(suite, split)) perCase.push({ id: testCase.id, split, parent: cell(before.get(testCase.id), parentTrials, testCase.id), child: cell(after.get(testCase.id), childTrials, testCase.id) });
   };
   rows("train", result.root.trials, champion.trials);
   rows("holdout", holdout?.parent?.trials, holdout?.champion?.trials);
@@ -128,6 +133,7 @@ export async function buildRecord({ parent, result, holdout, suite, model, propo
       train_cases: casesFor(suite, "train").length,
       holdout_cases: casesFor(suite, "holdout").length,
       mode: suite.mode || "peer",
+      scoring_version: SCORING_VERSION,
     },
     model,
     proposer_model: proposerModel || model,
@@ -175,6 +181,29 @@ export async function buildRecord({ parent, result, holdout, suite, model, propo
     note: simulated ? "PRACTICE RUN. A rule-based simulation inside the browser answered every call, not an AI model. These scores show how Lineage works and say nothing about any real model." : "Scores come from the Lineage harness: site actions, partner sites and MCP servers were stubbed, and only the model router was called. Re-run the suite on the same model to check them.",
   };
   return redact(record, secrets);
+}
+
+/**
+ * Every answer behind a record's scores, so a reader can judge the tests as well as the
+ * network. It goes in the bundle and not in the record, which stays small enough to publish.
+ *
+ * :param result: evolve()'s result.
+ * :param holdout: scoreHoldout()'s result.
+ * :return: [{id, split, network, run, pass, answer, actions, failed_checks}].
+ */
+export function collectAnswers(result, holdout) {
+  const rows = [];
+  const add = (network, split, trials) => (trials || []).forEach((trial, t) => trial.cases.forEach((c) => rows.push({
+    id: c.id, split, network, run: t + 1, pass: c.pass, answer: c.answer || c.error || "",
+    actions: c.actionCalls.map((a) => ({ name: a.name, args: a.args })), failed_checks: c.checks.filter((k) => !k.pass).map((k) => k.detail),
+  })));
+  add("parent", "train", result.root.trials);
+  add("parent", "holdout", holdout?.parent?.trials);
+  if (result.champion.id !== result.root.id) {
+    add("child", "train", result.champion.trials);
+    add("child", "holdout", holdout?.champion?.trials);
+  }
+  return rows;
 }
 
 function countCodes(individuals) {

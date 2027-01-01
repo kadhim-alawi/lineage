@@ -6,7 +6,7 @@ import { loadTarget, LoadError } from "./loader.js";
 import { validateSuite, casesFor } from "./suite.js";
 import { runCase } from "./harness.js";
 import { evolve, evaluateOnce, scoreHoldout, summarizeTrials, publicView, DEFAULT_PARAMS } from "./evolve.js";
-import { buildRecord, recordText, redact, verifyRecord } from "./record.js";
+import { buildRecord, collectAnswers, recordText, redact, verifyRecord } from "./record.js";
 import { AgentProposer } from "./proposer.js";
 import { Budget } from "./meter.js";
 import { PracticeModel, PRACTICE_MODEL, PRACTICE_NETWORK } from "./practice.js";
@@ -418,10 +418,10 @@ export class Lab extends EventTarget {
 
   /** Everything needed to check a finished run, in one object. */
   bundle() {
-    const { result, record, target, suite } = this.state;
+    const { result, holdout, record, target, suite } = this.state;
     if (!result || !record) throw new Error("Run an evolution first.");
     const secrets = this.modelSource().secrets || [];
-    return { bundle_version: 1, record, parent: target.config, child: redact(result.champion.config, secrets), suite };
+    return { bundle_version: 1, record, parent: target.config, child: redact(result.champion.config, secrets), suite, answers: redact(collectAnswers(result, holdout), secrets) };
   }
 
   /** Keep the last few runs in this browser, so a reload does not lose a paid result. */
@@ -543,7 +543,7 @@ export class Lab extends EventTarget {
       { name: `${name}.network.json`, what: "The descendant, a drop-in replacement", text: `${JSON.stringify(child, null, 2)}\n` },
       { name: `${name}.lineage.json`, what: "The lineage record", text: recordText(record) },
       { name: `${name}.suite.json`, what: "The test suite", text: `${JSON.stringify(suite, null, 2)}\n` },
-      { name: `${name}.bundle.json`, what: "All of it in one file, for Verify", text: `${JSON.stringify({ ...rest, record, child, suite }, null, 1)}\n` },
+      { name: `${name}.bundle.json`, what: "All of it in one file with every answer, for Verify", text: `${JSON.stringify({ ...rest, record, child, suite }, null, 1)}\n` },
     ];
   }
 

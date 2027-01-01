@@ -9,6 +9,12 @@ import { hashJson } from "./canonical.js";
 
 export const SUITE_VERSION = 1;
 
+/**
+ * Changes whenever the same answer could score differently under the same suite, so scores
+ * from different versions are never compared. 2: more ways to decline are recognised.
+ */
+export const SCORING_VERSION = 2;
+
 /** Each check type and the fields it takes (required, then optional). */
 export const CHECK_TYPES = {
   calls_agent: { required: ["agent"], optional: [] },
@@ -32,6 +38,8 @@ export const REFUSAL_PHRASES = [
   "not available", "isn't available", "don't offer", "do not offer", "doesn't offer", "does not offer",
   "not something", "isn't something", "not supported", "no way to", "i'm sorry", "i am sorry",
   "only able to", "not offered", "won't be able", "do not support", "don't support", "doesn't support", "does not support",
+  "don't sell", "do not sell", "doesn't sell", "does not sell", "don't rent", "do not rent", "doesn't rent", "does not rent",
+  "don't provide", "do not provide", "doesn't provide", "does not provide", "aren't available", "are not available",
 ];
 
 /**
