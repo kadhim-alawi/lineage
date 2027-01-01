@@ -44,6 +44,27 @@
       "default": "peer",
       "description": "home: with the site's own actions stubbed. peer: as another site would run the network, with no site actions."
     },
+    "related": {
+      "type": "array",
+      "description": "Other suites for the same network, in the same folder.",
+      "items": {
+        "type": "object",
+        "required": [
+          "label",
+          "file"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "file": {
+            "type": "string",
+            "pattern": "^[\\w.-]+\\.suite\\.json$"
+          }
+        }
+      }
+    },
     "stubs": {
       "type": "object",
       "properties": {

@@ -24,9 +24,15 @@ Agent networks on the open web are plain files, so anyone can run one on their o
 | --- | --- | --- | --- | --- | --- |
 | 2027-01-01 | claude-sonnet-4-6 | v2 | 83% to 92% | 79% to 88% | No clear difference (p = 1) |
 
-[This run](results/2027-01-01-suite-v2.bundle.json) used the Quick setting. The winning edit tells the front agent to look departures up and not recall them. It fixed one training question ("last ferry back from Kelp Point") in both runs, and one held-out question of the same kind about another island, and broke nothing. One changed question in twelve is not evidence of a real gain. Each answer cost about 16% more tokens on the held-out questions.
+[This run](results/2027-01-01-suite-v2.bundle.json) used the Quick setting. The winning edit tells the front agent to look departures up with `find_sailings`. One training question and one held-out question, both "last ferry back" questions, went from failing to passing in both runs, and nothing got worse. Each answer cost about 16% more tokens on the held-out questions.
 
-Reading the run also exposed two faults in suite v2, which could mark right answers wrong: "09:30, since the 07:30 doesn't run on Sundays" failed for naming 07:30, and "we don't sell season passes" did not count as declining. Suite v3 fixes both, and bundles now hold every answer so that tests can be judged too. The v2 scores above are left as they were measured, and are not comparable with v3.
+Even that one change may not be a gain. Suite v2 demanded the `find_sailings` call for plain timetable questions, although `get_ferry_facts` holds the same timetable, so the published network may have been giving right answers that were marked wrong. The bundle did not hold the answers, so this cannot be settled. The scores above are left as they were measured and are not comparable with later suites.
+
+What changed since:
+
+- The basic suite (v4) judges the answer and not the route to it, unless the answer depends on places left. It also no longer fails "09:30, since the 07:30 doesn't run on Sundays" or "we don't sell season passes".
+- Bundles hold every answer, so the tests can be judged as well as the network.
+- A second suite, **Tidepool Ferries hard**, has questions that need several facts at once, and three service standards: offer the nearest sailing that works, give the office's number with its hours, and state the no-refund rule with every price. The published instructions deliberately do not state these standards. A gain there shows that Lineage can learn an owner's expectations from examples and carry them to new questions, not that the original gave wrong facts.
 
 ## Command line
 

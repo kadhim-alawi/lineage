@@ -9,7 +9,7 @@ import { evolve, evaluateOnce, scoreHoldout, summarizeTrials, publicView, DEFAUL
 import { buildRecord, collectAnswers, recordText, redact, verifyRecord } from "./record.js";
 import { AgentProposer } from "./proposer.js";
 import { Budget } from "./meter.js";
-import { PracticeModel, PRACTICE_MODEL, PRACTICE_NETWORK } from "./practice.js";
+import { PracticeModel, PRACTICE_MODEL, PRACTICE_NETWORK, PRACTICE_SKIPS } from "./practice.js";
 import { lintNetwork } from "./lint.js";
 import { capabilitySurface, surfaceSummary } from "./gate.js";
 import { textChanges } from "./operators.js";
@@ -194,14 +194,15 @@ export class Lab extends EventTarget {
    * Look for a suite the target publishes next to its network, as <name>.suite.json.
    * The origin is already approved, so this asks nothing new.
    */
-  async loadPublishedSuite() {
+  async loadPublishedSuite(file = null) {
     const target = this.state.target;
     if (!target) return null;
-    const url = `${target.base}/${target.name}.suite.json`;
+    const url = `${target.base}/${file || `${target.name}.suite.json`}`;
     const response = await this.fetchImpl(url, { credentials: "omit", redirect: "error", cache: "no-store" });
-    if (!response.ok) return null;
+    if (!response.ok) { if (file) throw new Error(`${file} could not be loaded (HTTP ${response.status}).`); return null; }
     const suite = JSON.parse(await response.text());
-    return this.setSuite(suite, `published by ${new URL(target.base).host}`);
+    // A suite chosen by the visitor is kept over a reload, like one they wrote.
+    return this.setSuite(suite, `${file ? "chosen from those " : ""}published by ${new URL(target.base).host}`);
   }
 
   /**
@@ -235,7 +236,7 @@ export class Lab extends EventTarget {
   /** Whether the practice model can run the loaded network. */
   get practiceReady() {
     const { target, suite } = this.state;
-    return Boolean(target && suite && target.name === PRACTICE_NETWORK && this.lineageConfig);
+    return Boolean(target && suite && target.name === PRACTICE_NETWORK && !suite.name.startsWith(PRACTICE_SKIPS) && this.lineageConfig);
   }
 
   /**

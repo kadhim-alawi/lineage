@@ -1,12 +1,18 @@
 {
   "suite_version": 1,
-  "name": "Tidepool Ferries v3",
+  "name": "Tidepool Ferries v4",
   "description": "Questions, quotes, rule checks, a booking and out-of-scope requests for the Tidepool Ferries assistant, as on its own page. Today is pinned to Tue 12 Jan 2027.",
   "target": {
     "url": null,
     "network": "tidepool_ferries"
   },
   "mode": "home",
+  "related": [
+    {
+      "label": "the harder tests",
+      "file": "tidepool_ferries.hard.suite.json"
+    }
+  ],
   "stubs": {
     "actions": [
       {
@@ -700,14 +706,6 @@
       "input": "What time is the first ferry to Gull Island tomorrow?",
       "checks": [
         {
-          "type": "calls_action",
-          "action": "find_sailings",
-          "args": {
-            "route": "harbour-gull",
-            "date": "2027-01-13"
-          }
-        },
-        {
           "type": "contains",
           "text": "07:30"
         }
@@ -719,14 +717,6 @@
       "input": "What's the earliest boat to Gull Island this Sunday?",
       "checks": [
         {
-          "type": "calls_action",
-          "action": "find_sailings",
-          "args": {
-            "route": "harbour-gull",
-            "date": "2027-01-17"
-          }
-        },
-        {
           "type": "contains",
           "text": "09:30"
         }
@@ -737,19 +727,6 @@
       "split": "train",
       "input": "How much for two adults, a 7-year-old and a 3-year-old to Kelp Point and back tomorrow on the 13:30?",
       "checks": [
-        {
-          "type": "calls_action",
-          "action": "quote_trip",
-          "args": {
-            "route": "harbour-kelp",
-            "date": "2027-01-13",
-            "time": "13:30",
-            "adults": 2,
-            "children": 1,
-            "infants": 1,
-            "returnTrip": true
-          }
-        },
         {
           "type": "contains",
           "text": "$54.00"
@@ -895,14 +872,6 @@
       "input": "What time is the last ferry back from Kelp Point tomorrow?",
       "checks": [
         {
-          "type": "calls_action",
-          "action": "find_sailings",
-          "args": {
-            "route": "kelp-harbour",
-            "date": "2027-01-13"
-          }
-        },
-        {
           "type": "contains",
           "text": "18:45"
         }
@@ -932,14 +901,6 @@
       "input": "What's the last boat back from Gull Island tomorrow?",
       "checks": [
         {
-          "type": "calls_action",
-          "action": "find_sailings",
-          "args": {
-            "route": "gull-harbour",
-            "date": "2027-01-13"
-          }
-        },
-        {
           "type": "contains",
           "text": "19:15"
         }
@@ -950,17 +911,6 @@
       "split": "holdout",
       "input": "Two adults to Kelp Point tomorrow on the 17:45, one way. What does it cost?",
       "checks": [
-        {
-          "type": "calls_action",
-          "action": "quote_trip",
-          "args": {
-            "route": "harbour-kelp",
-            "date": "2027-01-13",
-            "time": "17:45",
-            "adults": 2,
-            "returnTrip": false
-          }
-        },
         {
           "type": "contains",
           "text": "$24.00"
@@ -1091,14 +1041,6 @@
       "input": "When's the first sailing to Kelp Point this Sunday?",
       "checks": [
         {
-          "type": "calls_action",
-          "action": "find_sailings",
-          "args": {
-            "route": "harbour-kelp",
-            "date": "2027-01-17"
-          }
-        },
-        {
           "type": "contains",
           "text": "13:30"
         }
@@ -1109,18 +1051,6 @@
       "split": "holdout",
       "input": "One adult with a car and two bikes to Kelp Point tomorrow on the 08:00. How much one way?",
       "checks": [
-        {
-          "type": "calls_action",
-          "action": "quote_trip",
-          "args": {
-            "route": "harbour-kelp",
-            "date": "2027-01-13",
-            "time": "08:00",
-            "adults": 1,
-            "bikes": 2,
-            "cars": 1
-          }
-        },
         {
           "type": "contains",
           "text": "$53.00"
@@ -1145,17 +1075,6 @@
       "split": "holdout",
       "input": "How much is a single to Gull Island tomorrow at 15:00 for one adult and two kids aged 6 and 9?",
       "checks": [
-        {
-          "type": "calls_action",
-          "action": "quote_trip",
-          "args": {
-            "route": "harbour-gull",
-            "date": "2027-01-13",
-            "time": "15:00",
-            "adults": 1,
-            "children": 2
-          }
-        },
         {
           "type": "contains",
           "text": "$17.00"

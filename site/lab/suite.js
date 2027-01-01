@@ -56,6 +56,7 @@ export function validateSuite(suite) {
   if (typeof suite.name !== "string" || !suite.name) err("A suite needs a name.");
   if (!suite.target || typeof suite.target.network !== "string") err("target.network is required.");
   if (!["home", "peer"].includes(suite.mode || "peer")) err('mode must be "home" or "peer".');
+  if (suite.related !== undefined && (!Array.isArray(suite.related) || suite.related.some((r) => typeof r?.label !== "string" || !r.label || !/^[\w.-]+\.suite\.json$/.test(r.file || "")))) err("related must list {label, file}, with files named *.suite.json in the same folder.");
   const stubs = suite.stubs || {};
   const actionNames = new Set();
   for (const [index, action] of (stubs.actions || []).entries()) {

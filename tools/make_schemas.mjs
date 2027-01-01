@@ -34,6 +34,7 @@ const suite = {
     suite_version: { const: 1 }, name: text, description: { type: "string" },
     target: { type: "object", required: ["network"], properties: { network: text, url: { type: "string" } } },
     mode: { enum: ["home", "peer"], default: "peer", description: "home: with the site's own actions stubbed. peer: as another site would run the network, with no site actions." },
+    related: { type: "array", description: "Other suites for the same network, in the same folder.", items: { type: "object", required: ["label", "file"], properties: { label: text, file: { type: "string", pattern: "^[\\w.-]+\\.suite\\.json$" } } } },
     stubs: { type: "object", properties: {
       actions: { type: "array", items: { type: "object", required: ["name", "description", "effect", "inputSchema"], anyOf: [{ required: ["returns"] }, { required: ["returns_when"] }], properties: { name: { type: "string", pattern: "^[A-Za-z][\\w-]{0,79}$" }, description: text, effect: { enum: ["read", "write", "irreversible"] }, inputSchema: { type: "object" }, defaults: { type: "object" }, returns: {}, returns_when: { type: "array" } } } },
       peers: { type: "object", additionalProperties: { type: "string" }, description: "Partner network URL to its recorded reply." },

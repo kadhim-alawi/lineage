@@ -235,7 +235,8 @@ export class LabView {
 
   drawTests(st, model) {
     const upload = h("input", { id: "suite-file", type: "file", accept: ".json,application/json", class: "sr", tabindex: "-1", "aria-label": "Test suite file", onchange: (event) => this.uploadSuite(event.target) });
-    const tools = h("div", { class: "buttons" },
+    const related = (st.suite?.related || []).map((r) => h("button", { type: "button", "data-k": `related-${r.file}`, disabled: st.busy, onclick: () => this.act(() => this.lab.loadPublishedSuite(r.file)) }, `Use ${r.label}`));
+    const tools = h("div", { class: "buttons" }, related,
       st.suite ? h("button", { type: "button", "data-k": "add-test", disabled: st.busy, onclick: () => this.addTest() }, "Add a test") : null,
       st.suite ? h("button", { type: "button", "data-k": "edit-suite", disabled: st.busy, onclick: () => this.editSuite() }, "Edit as JSON") : null,
       h("button", { type: "button", "data-k": "upload", disabled: st.busy, onclick: () => upload.click() }, "Upload tests"), upload,
