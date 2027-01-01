@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { leakViolations } from "../../site/lab/content.js";
+import { CLEAR_GAINS, compareTrials } from "../../site/lab/stats.js";
 import { scoreRun, validateSuite } from "../../site/lab/suite.js";
 
 const load = (file) => JSON.parse(readFileSync(new URL(`../../suites/${file}`, import.meta.url), "utf8"));
@@ -41,4 +43,24 @@ test("the harder tests are valid, balanced, and accept good answers in plain wor
   ok("firm_car", "$47.00 one way. Online bookings can't be refunded.");
   no("firm_car", "$47.00 one way.");
   ok("alt_bike_kelp", "No, bikes aren't carried on the last sailing. The 13:30 takes them.");
+});
+
+test("the house-rule tests can settle the question, and their rules can be learned", async () => {
+  const house = load("tidepool.house.suite.json");
+  assert.deepEqual(validateSuite(house), []);
+  assert.equal(new Set(house.cases.map((c) => c.id)).size, house.cases.length);
+  const held = house.cases.filter((c) => c.split === "holdout");
+  const refund = held.filter((c) => c.checks.some((k) => k.text === "refund"));
+  const trial = (ids) => [{ cases: held.map((c) => ({ id: c.id, pass: !ids.includes(c.id) })) }];
+  const ids = refund.map((c) => c.id);
+  assert.equal(compareTrials(trial(ids), trial([])).verdict, "better", "the no-refund rule alone is enough");
+  assert.equal(compareTrials(trial(ids.slice(0, CLEAR_GAINS)), trial([])).verdict, "better");
+  assert.notEqual(compareTrials(trial(ids.slice(0, CLEAR_GAINS - 1)), trial([])).verdict, "better");
+  const parent = JSON.parse(readFileSync(new URL("../../peer/tidepool/tidepool_ferries.network.json", import.meta.url), "utf8"));
+  const child = structuredClone(parent);
+  child.tools[0].instructions += "\n- With every price, say that online bookings cannot be changed or refunded.\n- With every sailing time, say how long the crossing takes, from website_get_ferry_facts.";
+  assert.deepEqual(leakViolations(parent, child, house), [], "the gate lets the rules through");
+  assert.equal(score("price_car", "$47.00 one way. Online bookings are non-refundable.", [], house), true);
+  assert.equal(score("time_back_gull", "The last boat leaves at 19:15 (a 25-minute crossing).", [], house), true);
+  assert.equal(score("time_back_gull", "19:15.", [], house), false);
 });

@@ -121,6 +121,9 @@ export function verdictFor({ diff, p, lo, hi }) {
   return "no_clear_difference";
 }
 
+/** The fewest held-out questions that must improve, with none worse, for "better": 2 / 2^6 = 0.03. */
+export const CLEAR_GAINS = 6;
+
 /** What each verdict means, for people. */
 export const VERDICT_TEXT = {
   better: "Better: the gain is larger than this suite's noise.",

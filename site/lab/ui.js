@@ -4,7 +4,7 @@
 import { casesFor } from "./suite.js";
 import { lineDiff } from "./operators.js";
 import { PRESETS } from "./lab.js";
-import { VERDICT_TEXT, wilson } from "./stats.js";
+import { CLEAR_GAINS, VERDICT_TEXT, wilson } from "./stats.js";
 import { familyTree, scatter, intervals } from "./charts.js";
 import { h, fill, pct, num, compact, short, plural, time, money, download, ask } from "./dom.js";
 
@@ -365,10 +365,12 @@ export class LabView {
     const passed = cases.filter((c) => c.pass).length;
     const rate = passed / cases.length;
     const ci = wilson(passed, cases.length);
+    const held = (st.suite?.cases || []).filter((c) => c.split === "holdout").length;
+    const room = Math.round((1 - rate) * held);
     const advice = baseline.partial ? "Not every test finished, so treat this score with care."
       : rate === 1 ? "It passed everything, so evolving could only make it cheaper. Harder tests would tell you more."
-        : rate >= 0.75 ? "There is little room to improve, so evolving may show no clear difference. Harder tests, or a smaller model, would leave more."
-          : "There is room to improve, so evolving is worth a try.";
+        : room < CLEAR_GAINS ? `A clear result needs at least ${CLEAR_GAINS} held-out questions to improve. At this rate about ${room} of ${held} would fail to begin with, so evolving is unlikely to settle it. Add held-out questions of the kind that failed, or use harder tests.`
+          : `There is room to improve: at this rate about ${room} of ${held} held-out questions would fail, and a clear result needs at least ${CLEAR_GAINS} to improve.`;
     return h("section", { class: "panel", "aria-labelledby": "base-h" },
       h("h2", { class: "verdict", id: "base-h" }, `${passed} of ${cases.length} training tests passed`),
       h("p", {}, advice),

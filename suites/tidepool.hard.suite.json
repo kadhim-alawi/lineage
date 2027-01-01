@@ -11,6 +11,10 @@
     {
       "label": "the basic tests",
       "file": "tidepool_ferries.suite.json"
+    },
+    {
+      "label": "the house-rule tests",
+      "file": "tidepool_ferries.house.suite.json"
     }
   ],
   "stubs": {

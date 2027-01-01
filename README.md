@@ -33,6 +33,8 @@ What changed since:
 - The basic suite (v4) judges the answer and not the route to it, unless the answer depends on places left. It also no longer fails "09:30, since the 07:30 doesn't run on Sundays" or "we don't sell season passes".
 - Bundles hold every answer, so the tests can be judged as well as the network.
 - A second suite, **Tidepool Ferries hard**, has questions that need several facts at once, and three service standards: offer the nearest sailing that works, give the office's number with its hours, and state the no-refund rule with every price. The published instructions deliberately do not state these standards. A gain there shows that Lineage can learn an owner's expectations from examples and carry them to new questions, not that the original gave wrong facts.
+- On that suite's 13 training questions, a real Claude Haiku 5.5 run passed 10. It already met the first two standards unprompted and failed only the three price questions, which check the no-refund rule. Three questions of that kind cannot settle anything: with none worse, a clear verdict needs at least 6 held-out questions to improve.
+- So a third suite, **Tidepool Ferries house rules**, was written after seeing that result. It has 11 held-out questions on two things the owner wants said (the no-refund rule with every price, the crossing time with every sailing time) and 5 ordinary ones to catch harm. Because it targets a known gap, the published network's score on it says nothing about its general quality. It tests one claim: that Lineage can learn an owner's house rules from examples and apply them to new questions.
 
 ## Command line
 

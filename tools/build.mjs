@@ -15,6 +15,7 @@ run([builder, "peer/tidepool/tidepool_ferries.hocon", "--manifest", "peer/tidepo
 if (!check) {
   run(["tools/make_tidepool_suite.mjs"]);
   copyFileSync(path.join(ROOT, "suites/tidepool.suite.json"), path.join(ROOT, "peer/tidepool/tidepool_ferries.suite.json"));
+  copyFileSync(path.join(ROOT, "suites/tidepool.house.suite.json"), path.join(ROOT, "peer/tidepool/tidepool_ferries.house.suite.json"));
   copyFileSync(path.join(ROOT, "suites/tidepool.hard.suite.json"), path.join(ROOT, "peer/tidepool/tidepool_ferries.hard.suite.json"));
   console.log("Published peer/tidepool/tidepool_ferries.suite.json");
   run(["tools/make_example.mjs"]);

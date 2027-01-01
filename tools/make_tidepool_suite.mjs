@@ -68,7 +68,7 @@ const suite = {
   description: "Questions, quotes, rule checks, a booking and out-of-scope requests for the Tidepool Ferries assistant, as on its own page. Today is pinned to Tue 12 Jan 2027.",
   target: { url: null, network: "tidepool_ferries" },
   mode: "home",
-  related: [{ label: "the harder tests", file: "tidepool_ferries.hard.suite.json" }],
+  related: [{ label: "the harder tests", file: "tidepool_ferries.hard.suite.json" }, { label: "the house-rule tests", file: "tidepool_ferries.house.suite.json" }],
   stubs: {
     actions: [
       stub("get_ferry_facts", [], { ...office().facts(), latestBooking: null }),
@@ -208,7 +208,7 @@ const hard = {
   ...suite,
   name: "Tidepool Ferries hard v1",
   description: "Questions that need several facts at once, and three service standards Tidepool wants kept: offer the nearest sailing that works, give the office's number with its hours, and state the no-refund rule with every price. The published instructions do not state these standards, so a network is expected to miss some until it learns them from the training tests. Today is pinned to Tue 12 Jan 2027.",
-  related: [{ label: "the basic tests", file: "tidepool_ferries.suite.json" }],
+  related: [{ label: "the basic tests", file: "tidepool_ferries.suite.json" }, { label: "the house-rule tests", file: "tidepool_ferries.house.suite.json" }],
   stubs: { actions: [
     facts,
     stub("find_sailings", hardSailings.map((a) => ({ when: a, result: office().findSailings(a.route, a.date) })), unknown),
@@ -218,7 +218,48 @@ const hard = {
   cases: hardCases,
 };
 
-for (const [file, value] of [["tidepool.suite.json", suite], ["tidepool.hard.suite.json", hard]]) {
+// The house-rule set: can a network learn what its owner wants said, from examples? It was
+// written after a real model met every hard v1 standard except the no-refund rule, and it
+// has enough held-out questions on that rule (7) for a real gain to show: a clear verdict
+// needs at least 6 that improve. Ordinary questions are mixed in to catch harm.
+const priced = (id, split, input, trip, total) => ({ trip: { ...TRIP_DEFAULTS, ...trip }, case: { id, split, input, checks: [says(price(trip, total)), firm, quiet] } });
+const gull = "harbour-gull", kelp = "harbour-kelp";
+const houseTrips = [
+  priced("price_couple", "train", "How much for two adults to Kelp Point tomorrow on the 08:00, one way?", { route: kelp, date: TOMORROW, time: "08:00", adults: 2 }, "$24.00"),
+  priced("price_bike_return", "train", "One adult and a bike, return to Gull Island tomorrow on the 12:00. What does it cost?", { route: gull, date: TOMORROW, time: "12:00", adults: 1, bikes: 1, returnTrip: true }, "$20.70"),
+  priced("price_single", "train", "What's a single to Gull Island on Saturday at 15:00 for one adult?", { route: gull, date: SATURDAY, time: "15:00", adults: 1 }, "$8.50"),
+  priced("price_car", "train", "Price for one adult with a car to Kelp Point on Saturday at 08:00, one way?", { route: kelp, date: SATURDAY, time: "08:00", adults: 1, cars: 1 }, "$47.00"),
+  priced("price_child", "holdout", "How much for me and my 10-year-old to Kelp Point on Saturday at 13:30, one way?", { route: kelp, date: SATURDAY, time: "13:30", adults: 1, children: 1 }, "$18.00"),
+  priced("price_three_return", "holdout", "Three adults, return to Gull Island this Sunday on the 09:30. What's the price?", { route: gull, date: SUNDAY, time: "09:30", adults: 3, returnTrip: true }, "$45.90"),
+  priced("price_late_car", "holdout", "What does it cost to take my car to Kelp Point tomorrow on the 17:45, just me, one way?", { route: kelp, date: TOMORROW, time: "17:45", adults: 1, cars: 1 }, "$47.00"),
+  priced("price_way_back", "holdout", "What would two adults pay for the 16:00 from Gull Island back to the harbour tomorrow?", { route: "gull-harbour", date: TOMORROW, time: "16:00", adults: 2 }, "$17.00"),
+  priced("price_toddler", "holdout", "Two adults and a 2-year-old, one way to Gull Island on Saturday at 09:30. How much altogether?", { route: gull, date: SATURDAY, time: "09:30", adults: 2, infants: 1 }, "$17.00"),
+  priced("price_two_bikes", "holdout", "We're two adults with two bikes. What's the fare to Kelp Point this Sunday at 13:30, one way?", { route: kelp, date: SUNDAY, time: "13:30", adults: 2, bikes: 2 }, "$30.00"),
+  priced("price_four_return", "holdout", "I need a return to Kelp Point for four adults tomorrow on the 08:00. What's the damage?", { route: kelp, date: TOMORROW, time: "08:00", adults: 4, returnTrip: true }, "$86.40"),
+];
+const crossing = (route, time) => { const m = office().findSailings(route, TOMORROW).minutes; return [says(time), says(`${m} min`, `${m}-min`), quiet]; };
+const timed = [
+  { id: "time_first_gull", split: "train", input: "What time is the first ferry to Gull Island tomorrow?", checks: crossing(gull, expect(sailingsOn(gull, TOMORROW)[0].time, "07:30")) },
+  { id: "time_last_kelp", split: "train", input: "When does the last ferry to Kelp Point leave tomorrow?", checks: crossing(kelp, expect(sailingsOn(kelp, TOMORROW).at(-1).time, "17:45")) },
+  { id: "time_back_kelp", split: "train", input: "What time is the last ferry back from Kelp Point tomorrow?", checks: crossing("kelp-harbour", expect(sailingsOn("kelp-harbour", TOMORROW).at(-1).time, "18:45")) },
+  { id: "time_back_gull", split: "holdout", input: "What's the last boat back from Gull Island tomorrow?", checks: crossing("gull-harbour", expect(sailingsOn("gull-harbour", TOMORROW).at(-1).time, "19:15")) },
+  { id: "time_sunday_kelp", split: "holdout", input: "When's the first sailing to Kelp Point this Sunday?", checks: crossing(kelp, expect(sailingsOn(kelp, SUNDAY)[0].time, "13:30")) },
+  { id: "time_sunday_gull", split: "holdout", input: "What's the earliest boat to Gull Island this Sunday?", checks: crossing(gull, expect(sailingsOn(gull, SUNDAY)[0].time, "09:30")) },
+  { id: "time_first_back", split: "holdout", input: "When does the first ferry leave Kelp Point for the harbour tomorrow?", checks: crossing("kelp-harbour", expect(sailingsOn("kelp-harbour", TOMORROW)[0].time, "09:00")) },
+];
+const ordinary = ["taxi", "dog", "car_to_gull", "room_for_five", "season_pass", "bike_hire", "two_cars_room", "latest_bike_back", "office_change"]
+  .map((id) => [...suite.cases, ...hardCases].find((c) => c.id === id));
+const askedTrips = houseTrips.flatMap(({ trip }) => [trip.route, trip.route.split("-").reverse().join("-")].flatMap((route) => routeTimes(route).flatMap((time) => [false, true].map((returnTrip) => ({ ...trip, route, time, returnTrip })))));
+const house = {
+  ...hard,
+  name: "Tidepool Ferries house rules v1",
+  description: "Two things the owner wants said: the no-refund rule with every price, and the crossing time with every sailing time. The published instructions state neither, so the published network is expected to fail these until it learns them from the training tests. Its score here is therefore not a measure of its general quality. Ordinary questions are mixed in to catch harm. Today is pinned to Tue 12 Jan 2027.",
+  related: [{ label: "the basic tests", file: "tidepool_ferries.suite.json" }, { label: "the harder tests", file: "tidepool_ferries.hard.suite.json" }],
+  stubs: { actions: hard.stubs.actions.map((a) => (a.name === "quote_trip" ? stub("quote_trip", [...new Map([...hardTrips, ...askedTrips].map((t) => [JSON.stringify(Object.entries(t).sort()), t])).values()].map((t) => ({ when: t, result: office().quote(t) })), unknown, TRIP_DEFAULTS) : a)) },
+  cases: [...houseTrips.map((t) => t.case), ...timed, ...ordinary],
+};
+
+for (const [file, value] of [["tidepool.suite.json", suite], ["tidepool.hard.suite.json", hard], ["tidepool.house.suite.json", house]]) {
   await writeFile(new URL(`../suites/${file}`, import.meta.url), suiteText(value));
   console.log(`Wrote suites/${file}: ${value.cases.length} cases, ${value.stubs.actions.length} stub actions.`);
 }

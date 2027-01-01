@@ -173,6 +173,8 @@ test("tests can be added, and a bad one is refused with a reason", async () => {
   await page.click("text=Use the harder tests");
   await page.getByText(/13 training tests and 13 held out/).waitFor();
   assert.equal(await page.locator("#run-practice").count(), 0, "the simulation cannot answer these");
+  await page.click("text=Use the house-rule tests");
+  await page.getByText(/11 training tests and 16 held out/).waitFor();
   await page.click("text=Use the basic tests");
   await page.getByText(/12 training tests and 12 held out/).waitFor();
   await page.click("text=Add a test");

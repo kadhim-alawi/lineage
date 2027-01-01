@@ -15,7 +15,7 @@
 export const PRACTICE_MODEL = "practice-simulation (not an AI model)";
 export const PRACTICE_NETWORK = "tidepool_ferries";
 /** The simulation reads the basic questions only. */
-export const PRACTICE_SKIPS = "Tidepool Ferries hard";
+export const PRACTICE_SKIPS = /^Tidepool Ferries (hard|house rules)/;
 
 /** What an instruction can cover. `has` reads the agent's prompt; `rule` is the fix. */
 const SKILLS = {

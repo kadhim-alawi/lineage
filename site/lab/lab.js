@@ -236,7 +236,7 @@ export class Lab extends EventTarget {
   /** Whether the practice model can run the loaded network. */
   get practiceReady() {
     const { target, suite } = this.state;
-    return Boolean(target && suite && target.name === PRACTICE_NETWORK && !suite.name.startsWith(PRACTICE_SKIPS) && this.lineageConfig);
+    return Boolean(target && suite && target.name === PRACTICE_NETWORK && !PRACTICE_SKIPS.test(suite.name) && this.lineageConfig);
   }
 
   /**
