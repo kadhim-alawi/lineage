@@ -121,7 +121,7 @@ figure { margin: 0; } figcaption { font-size: 0.9rem; color: var(--soft); margin
 .scroll { overflow-x: auto; }
 .charts svg { display: block; } .scatter, .intervals { width: 100%; height: auto; }
 svg text { font-family: var(--font); fill: var(--ink); } svg .tick { font-size: 12.5px; fill: var(--soft); } svg .name { font-size: 13px; } svg .value { font-size: 19px; font-weight: 800; }
-.intervals .name { font-size: 15px; }
+.intervals { max-width: 560px; } .intervals .name { font-size: 15px; }
 .grid { stroke: var(--rule); } .base { stroke: var(--soft); }
 .front { fill: none; stroke: var(--neutral); stroke-width: 2; stroke-dasharray: 5 4; }
 .edge { fill: none; stroke: var(--neutral); stroke-width: 1.5; } .edge.cut { stroke-dasharray: 3 4; } .edge.main { stroke: var(--champ); stroke-width: 3.5; }

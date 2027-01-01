@@ -144,6 +144,18 @@ test("a run on the visitor's model: gate, record, downloads, no key anywhere", {
   assert.deepEqual(page.errors, []);
 });
 
+test("testing without evolving shows the score", async () => {
+  const page = await open({ key: true });
+  await page.fill("#target-url", `${PEER}/tidepool_ferries`);
+  await page.click("text=Load network");
+  await allow(page);
+  await page.click("#baseline");
+  await page.getByRole("heading", { name: /^\d+ of 12 training tests passed$/ }).waitFor();
+  await accessible(page, "score");
+  await page.screenshot({ path: process.env.SHOT || "/dev/null", type: "png" });
+  assert.deepEqual(page.errors, []);
+});
+
 test("stop ends a run at once", async () => {
   const page = await open();
   await page.click("#practice");

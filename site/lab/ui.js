@@ -4,7 +4,7 @@
 import { casesFor } from "./suite.js";
 import { lineDiff } from "./operators.js";
 import { PRESETS } from "./lab.js";
-import { VERDICT_TEXT } from "./stats.js";
+import { VERDICT_TEXT, wilson } from "./stats.js";
 import { familyTree, scatter, intervals } from "./charts.js";
 import { h, fill, pct, num, compact, short, plural, time, money, download, ask } from "./dom.js";
 
@@ -120,7 +120,7 @@ export class LabView {
     fill(this.heroNote, st.error && !st.target ? h("div", { class: "note bad" }, h("p", {}, st.error)) : null);
     this.when("strip", [st.target, st.busy], () => this.drawStrip(st));
     this.when("message", [st.error, st.notice, st.target], () => (st.target && (st.error || st.notice) ? h("div", { class: `note ${st.error ? "bad" : ""}`, role: st.error ? "alert" : "status" }, st.error ? h("p", {}, st.error) : null, st.notice ? h("p", {}, st.notice) : null) : null));
-    this.when("results", [st.record, st.holdout], () => (st.record ? this.drawResults(st) : null));
+    this.when("results", [st.record, st.holdout, st.baseline, st.busy], () => (st.record ? this.drawResults(st) : st.baseline && !st.busy ? this.drawBaseline(st) : null));
     this.when("run", [st.target, st.suite, st.busy, modelKey, st.preset, st.params, st.budgetTokens, st.price, st.proposerModel, st.baseline], () => (st.target && st.suite && !st.busy ? this.drawRun(st, model) : null));
     this.when("evolution", [st.individuals, st.events, st.result, this.selected], () => (st.individuals.length ? this.drawEvolution(st) : null));
     this.when("tests", [st.target, st.suite, st.suiteErrors, st.baseline, st.result, st.holdout, st.busy, modelKey], () => (st.target ? this.drawTests(st, model) : null));
@@ -355,6 +355,27 @@ export class LabView {
       lint.errors.length || lint.warnings.length
         ? h("details", { "data-k": "lint" }, h("summary", {}, `${plural(lint.errors.length + lint.warnings.length, "thing")} to look at in this network`), h("ul", {}, [...lint.errors, ...lint.warnings].map((x) => h("li", {}, x))))
         : null);
+  }
+
+  /** The score after "Only test it", and whether evolving is worth the tokens. */
+  drawBaseline(st) {
+    const { baseline } = st;
+    const { cases } = baseline.trial;
+    const passed = cases.filter((c) => c.pass).length;
+    const rate = passed / cases.length;
+    const ci = wilson(passed, cases.length);
+    const advice = baseline.partial ? "Not every test finished, so treat this score with care."
+      : rate === 1 ? "It passed everything, so evolving could only make it cheaper. Harder tests would tell you more."
+        : rate >= 0.75 ? "There is little room to improve, so evolving may show no clear difference. Harder tests, or a smaller model, would leave more."
+          : "There is room to improve, so evolving is worth a try.";
+    return h("section", { class: "panel", "aria-labelledby": "base-h" },
+      h("h2", { class: "verdict", id: "base-h" }, `${passed} of ${cases.length} training tests passed`),
+      h("p", {}, advice),
+      h("figure", {}, intervals([{ label: "Published", kind: "parent", rate, lo: ci.lo, hi: ci.hi }], "Training questions passed"), h("figcaption", {}, "One run of each question. The bar is the 95% interval.")),
+      h("dl", { class: "facts" },
+        h("div", {}, h("dt", {}, "Model"), h("dd", {}, baseline.model)),
+        h("div", {}, h("dt", {}, "Tokens per test"), h("dd", {}, num(baseline.summary.tokens)))),
+      h("p", { class: "soft" }, "Each question and answer is listed under The tests. This score is not kept after a reload."));
   }
 
   drawResults(st) {
