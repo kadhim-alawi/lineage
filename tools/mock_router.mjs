@@ -63,6 +63,10 @@ export function startMockRouter({ port = 8090, host = "127.0.0.1" } = {}) {
     req.on("end", async () => {
       try {
         const request = JSON.parse(body);
+        if (/^missing-/.test(request.model || "")) {
+          res.writeHead(404, { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" });
+          return res.end('{"error":{"message":"no such model"}}');
+        }
         sse(res, await reply(model, request), JSON.stringify(request.messages || []).length);
       } catch (error) {
         res.writeHead(400, { "Access-Control-Allow-Origin": "*" });

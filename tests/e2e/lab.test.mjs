@@ -24,7 +24,7 @@ let browser;
 function hostileSite() {
   const evil = `<img src=x onerror="window.pwned=1"><script>window.pwned=1</script>`;
   const files = {
-    "/agent-manifest.json": { spec: "nsai-agentic-web/0.3", name: evil, networks: [{ name: "bad", front_man: "front", hocon: "./bad.network.json", description: evil }] },
+    "/agent-manifest.json": { spec: "nsai-agentic-web/0.3", name: evil, networks: [{ name: "bad", front_man: "front", hocon: "./bad.network.json", description: evil, "x-tested-models": [{ model: evil, holdout_pass_rate: 0.9 }, { model: 5 }, "x"] }] },
     "/bad.network.json": { llm_config: { model_name: "x/y" }, tools: [{ name: "front", function: { description: evil }, instructions: evil, tools: [] }] },
     "/bad.suite.json": { suite_version: 1, name: evil, target: { network: "bad" }, mode: "peer", cases: [{ id: "a", split: "train", input: evil, checks: [{ type: "contains", text: evil }] }] },
   };
@@ -101,7 +101,14 @@ test("a practice run needs no key, contacts no model, and verifies", { timeout: 
   await page.locator(".detail .checks .no").first().waitFor();
   await page.locator(".cases summary").first().click();
   await page.locator(".cases .answer").first().waitFor();
+  await page.locator("#example .answer").nth(1).waitFor();
+  await page.fill("#ask-input", "Can you book me a taxi from the harbour?");
+  await page.getByRole("button", { name: "Ask both", exact: true }).click();
+  await page.locator("#asked .answer").nth(1).waitFor();
+  assert.match(await page.locator("#asked blockquote").nth(1).textContent(), /can't help with that/);
+  await page.getByText("Simulated answers. Not scored.").waitFor();
   await accessible(page, "results");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/results.png`, fullPage: true });
 
   await page.click("text=Check this record");
   await page.getByRole("heading", { name: "Every check passed" }).waitFor();
@@ -152,7 +159,23 @@ test("testing without evolving shows the score", async () => {
   await page.click("#baseline");
   await page.getByRole("heading", { name: /^\d+ of 12 training tests passed$/ }).waitFor();
   await accessible(page, "score");
-  await page.screenshot({ path: process.env.SHOT || "/dev/null", type: "png" });
+  // The score outlives a reload, and the comparison does not pay for it twice.
+  await page.reload();
+  await page.getByRole("heading", { name: /^\d+ of 12 training tests passed$/ }).waitFor();
+  await page.waitForFunction(() => document.querySelector("#models")?.value);
+  await page.fill("#models", "lineage-mock, other-mock, missing-model");
+  const before = page.requests.filter((r) => r.method() === "POST").length;
+  await page.click("#compare");
+  await page.getByRole("row", { name: /missing-model.*does not know this model/ }).waitFor();
+  const named = page.requests.filter((r) => r.method() === "POST").slice(before).map((r) => JSON.parse(r.postData()).model);
+  assert.ok(named.includes("other-mock") && !named.includes("lineage-mock"));
+  assert.equal(await page.locator(".scores").first().locator("tbody tr").count(), 3);
+  await accessible(page, "models");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await accessible(page, "models on a phone");
+  if (process.env.SHOTS) await page.locator("#part-models").screenshot({ path: `${process.env.SHOTS}/phone.png` });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/models.png`, fullPage: true });
   assert.deepEqual(page.errors, []);
 });
 
@@ -195,6 +218,7 @@ test("a hostile site's text stays text", async () => {
   await page.click("text=Load network");
   await allow(page);
   await page.getByRole("heading", { name: "bad", exact: true }).waitFor();
+  assert.match(await page.locator("#claims").textContent(), /^Its publisher says it was tested on <img.*90% of held-out tests/);
   await page.locator(".cases summary").first().click();
   assert.equal(await page.evaluate(() => window.pwned), undefined);
   assert.equal(await page.locator("#lab img, #lab script").count(), 0);

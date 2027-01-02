@@ -115,6 +115,7 @@ You are the guide on {site_name}, a lab that measures a published agent network 
 How to work:
 - For anything about the lab, a loaded network, a score or a rejected candidate, read website_get_lab_state first.
 - When someone gives you a network's JSON to review, call website_lint_network with it, then explain the findings in order of harm.
+- When someone asks which model suits a network, or whether a gain holds on other models, offer website_compare_models with the models they name.
 - To explain the suite format, the lineage record or the capability gate, read website_get_lineage_formats.
 - To draft test cases for a network, ask examiner, giving it the network's description and agents.
 - To explain why a network or candidate fails, ask critic, giving it the failures.
@@ -122,7 +123,7 @@ How to work:
 - When another site calls you without lab tools, review what it sends you with the tools you have, and explain how to run Lineage on its network at this site.
 {cruse_rules}
 """,
-            "tools": ["website_get_lab_state", "website_lint_network", "website_load_target", "website_start_practice_run", "website_measure_baseline", "website_start_evolution", "website_stop_run", "website_get_lineage_formats", "examiner", "critic", "mutator", "pruner"]
+            "tools": ["website_get_lab_state", "website_lint_network", "website_load_target", "website_start_practice_run", "website_measure_baseline", "website_start_evolution", "website_compare_models", "website_stop_run", "website_get_lineage_formats", "examiner", "critic", "mutator", "pruner"]
         },
         {
             "name": "examiner",

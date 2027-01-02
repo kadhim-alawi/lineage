@@ -68,6 +68,7 @@
         <li><strong>Breed.</strong> Lineage's own agents read the failures and propose small text changes. Code decides which may run, tests those, and keeps the best trade-offs between score and cost.</li>
         <li><strong>Judge.</strong> The published network and the best descendant take questions neither has been tuned on. You see both scores, their margins, and whether the gap could be luck.</li>
         <li><strong>Hand over.</strong> You download the new network file and its lineage record. Lineage publishes nothing; only the site's owner can.</li>
+        <li><strong>Carry over.</strong> Visitors bring different models, so you can run both networks on others at your provider and see whether the gain holds there too.</li>
       </ol>
       <h2>What a descendant may change</h2>
       <div class="two">
@@ -79,7 +80,7 @@
       <h2>Your key and your money</h2>
       <p>Your AI key stays in this browser and goes only to the provider you pick. Records and downloads never hold it. Each run has a token budget, and a share is kept back so the final questions can always be asked. Practice runs need no key: a small rule-based simulation answers in place of a model, and everything it produces says so.</p>
       <h2>Open formats</h2>
-      <p>A test suite (<code>name.suite.json</code>) sits next to a network, so Lineage finds it. A lineage record (<code>name.lineage.json</code>) holds the SHA-256 of both networks and of the suite, every edit, the gate's result, and both scores. The formats have <a href="schemas/suite.schema.json">suite</a> and <a href="schemas/lineage.schema.json">record</a> schemas.</p>
+      <p>A test suite (<code>name.suite.json</code>) sits next to a network, so Lineage finds it. A lineage record (<code>name.lineage.json</code>) holds the SHA-256 of both networks and of the suite, every edit, the gate's result, and both scores. A site can also name the models it tested in its manifest, as <code>x-tested-models</code>. Lineage shows that claim to whoever loads the network, and says when it is about another version. The formats have <a href="schemas/suite.schema.json">suite</a> and <a href="schemas/lineage.schema.json">record</a> schemas.</p>
       <p>The same checks run without a browser. <a href="https://github.com/kadhim-alawi/lineage#command-line">The command line</a> lints, tests, gates and verifies networks, so a site can refuse a bad change in its own CI.</p>
       <p>Lineage is itself an open agentic site: <a href="agent-manifest.json">its manifest</a>, <a href="lineage.network.json">its network</a>. Other sites' agents can ask it to lint a network or explain these formats. You can even point the lab at Lineage's own network.</p>
     </section>

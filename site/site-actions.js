@@ -1,7 +1,7 @@
 // Registers Lineage's lab operations with the agent runtime, so the chat's lineage_guide
 // can drive the lab. agent-manifest.json loads this module through "actions.module".
 // Each action calls the page's one Lab object (lab/lab.js), the same one the buttons use.
-import { Lab } from "./lab/lab.js";
+import { Lab, MAX_MODELS } from "./lab/lab.js";
 import { lintNetwork } from "./lab/lint.js";
 
 const NOTHING = { type: "object", properties: {}, additionalProperties: false };
@@ -71,11 +71,10 @@ export const FORMATS_ACTION = {
 };
 
 /**
- * Start an evolution without waiting minutes for it. An error in the first moments, such
+ * Start a long step without waiting minutes for it. An error in the first moments, such
  * as a missing network or a refused key, is still reported.
  */
-async function startEvolution() {
-  const run = lab().evolve();
+async function startLong(run) {
   run.catch(() => {}); // The page shows a later failure.
   const early = await Promise.race([run, new Promise((resolve) => setTimeout(resolve, 1500))]);
   return early || { started: true, note: "The run goes on in the lab and takes minutes. Its progress and result are in website_get_lab_state. Do not wait or poll; tell the visitor to watch the page." };
@@ -132,7 +131,19 @@ class SiteActions {
       description: "Evolve the loaded network on the visitor's model within their token budget, then score the best candidate on held-out tests. Takes minutes and spends their tokens. Call it only when the visitor asks; first call website_get_lab_state for the estimate. The browser asks the visitor to confirm. Returns once the run has started; the result appears on the page.",
       effect: "irreversible",
       inputSchema: NOTHING,
-      execute: startEvolution,
+      execute: () => startLong(lab().evolve()),
+    });
+    actions.register({
+      name: "compare_models",
+      description: "Run the loaded network's tests on several models at the visitor's provider, which spends their tokens. Before an evolution it scores the published network; after one it scores the published network and the descendant on held-out tests, to show whether a gain carries over. Call it only when the visitor asks and names the models. The browser asks the visitor to confirm. Returns once started; results are in website_get_lab_state.",
+      effect: "irreversible",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["models"],
+        properties: { models: { type: "array", minItems: 1, maxItems: MAX_MODELS, items: { type: "string", minLength: 1, maxLength: 120 }, description: "Model names exactly as the visitor's provider spells them." } },
+      },
+      execute: (args) => startLong(lab().compareModels(args.models)),
     });
   }
 }

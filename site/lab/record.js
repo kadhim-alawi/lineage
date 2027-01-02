@@ -275,6 +275,28 @@ export async function verifyRecord(record, { parent, child, suite } = {}) {
 }
 
 /**
+ * Write a record's tested-model entry into a manifest, in place of an older one for the
+ * same model and suite.
+ *
+ * :param manifest: The agent manifest.
+ * :param record: The lineage record.
+ * :return: A new manifest.
+ * :raises Error: When the run was simulated, has no score, or names a network not listed.
+ */
+export function declareTested(manifest, record) {
+  const claim = record.tested_model_entry;
+  if (record.simulated) throw new Error("This was a practice run. A simulation is not a tested model.");
+  if (!claim || (claim.holdout_pass_rate === null && claim.train_pass_rate === null)) throw new Error("The record has no score to declare.");
+  const next = structuredClone(manifest);
+  const entry = (next.networks || []).find((n) => n?.name === record.child.network);
+  if (!entry) throw new Error(`The manifest lists no network named "${record.child.network}".`);
+  const old = Array.isArray(entry["x-tested-models"]) ? entry["x-tested-models"] : [];
+  // Claims about another version of the network no longer hold.
+  entry["x-tested-models"] = [...old.filter((c) => c?.network_sha256 === claim.network_sha256 && !(c.model === claim.model && c.suite_sha256 === claim.suite_sha256)), claim];
+  return next;
+}
+
+/**
  * The text of a record for download: stable key order, two-space indent.
  *
  * :param record: The record.

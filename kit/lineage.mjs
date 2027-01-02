@@ -11,8 +11,9 @@ import { lintNetwork } from "../site/lab/lint.js";
 import { casesFor } from "../site/lab/suite.js";
 import { checkCapabilities, surfaceSummary, capabilitySurface } from "../site/lab/gate.js";
 import { droppedGuards, leakViolations } from "../site/lab/content.js";
-import { verifyRecord } from "../site/lab/record.js";
+import { declareTested, verifyRecord } from "../site/lab/record.js";
 import { hashJson } from "../site/lab/canonical.js";
+import { parseHocon } from "../site/runtime/hocon.js";
 import { LlmClient } from "../site/runtime/llm.js";
 import { TraceBus } from "../site/runtime/trace.js";
 
@@ -22,6 +23,8 @@ const HELP = `Lineage: test and evolve agent networks under a gate that adds no 
   gate <parent.json> <child.json>          Exit 1 when the child can reach anything new
   verify <bundle.json>                     Check a lineage record against its files
   verify <record> <parent> <child> <suite>
+  declare <agent-manifest.json> <bundle.json>
+                                           Write the tested model into your manifest
   test <network.json> <suite.json>         Score a network on your model
   evolve <network.json> <suite.json>       Breed a better one
 
@@ -59,6 +62,8 @@ async function read(source) {
   }
   try { return JSON.parse(text); } catch { throw new UsageError(`${source} is not valid JSON.`); }
 }
+
+const readText = (file) => { try { return readFileSync(file, "utf8"); } catch { throw new UsageError(`Cannot read ${file}.`); } };
 
 const pct = (x) => (x === null || x === undefined ? "–" : `${Math.round(x * 100)}%`);
 
@@ -119,6 +124,25 @@ const COMMANDS = {
     if (!documents.record) throw new UsageError("That file is not a lineage record or bundle.");
     const result = await verifyRecord(documents.record, documents);
     return { ok: result.ok, data: result, lines: [...result.checks.map((c) => `${{ pass: "pass", fail: "FAIL", skip: "skip" }[c.status]}  ${c.label}${c.status !== "pass" && c.detail ? `\n      ${c.detail}` : ""}`), result.ok ? (result.complete ? "Every check passed." : "No check failed, but some could not run.") : "The record does not hold up.", ...(documents.record.simulated ? ["This is a practice run. Its scores come from a simulation."] : [])] };
+  },
+
+  async declare([manifestFile, bundleFile]) {
+    const manifest = await read(manifestFile);
+    const bundle = await read(bundleFile);
+    if (!bundle.bundle_version || !bundle.record) throw new UsageError("The second file must be a Lineage bundle.");
+    if (/^https:/.test(manifestFile)) throw new UsageError("The manifest must be a local file, since this writes to it.");
+    const checked = await verifyRecord(bundle.record, bundle);
+    if (!checked.ok || !checked.complete) return { ok: false, data: checked, lines: ["Nothing was written. The bundle does not check out:", ...checked.checks.filter((c) => c.status !== "pass").map((c) => `  ${c.label}`)] };
+    let next;
+    try { next = declareTested(manifest, bundle.record); } catch (error) { throw new UsageError(error.message); }
+    // A claim names one exact version, so the site must already publish that version.
+    const entry = next.networks.find((n) => n.name === bundle.record.child.network);
+    const source = /^https:/.test(entry.hocon) ? entry.hocon : path.resolve(path.dirname(manifestFile), entry.hocon);
+    const published = await hashJson(parseHocon(/^https:/.test(source) ? await (await fetch(source, { credentials: "omit" })).text() : readText(source)));
+    if (published !== bundle.record.child.sha256) return { ok: false, data: { ok: false, published, tested: bundle.record.child.sha256 }, lines: [`Nothing was written. ${entry.hocon} is not the version this bundle tested. Put the bundle's network there first.`] };
+    writeFileSync(manifestFile, `${JSON.stringify(next, null, 2)}\n`);
+    const claim = bundle.record.tested_model_entry;
+    return { ok: true, data: { ok: true, claim }, lines: [`${manifestFile} now says ${entry.name} was tested on ${claim.model}: ${pct(claim.holdout_pass_rate ?? claim.train_pass_rate)}.`] };
   },
 
   async test([networkFile, suiteFile], opts) {

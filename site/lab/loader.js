@@ -163,6 +163,26 @@ export async function loadTarget(rawUrl, { fetchImpl = globalThis.fetch, consent
 }
 
 /**
+ * What a publisher says it tested this network on, from "x-tested-models" in its manifest
+ * entry. A claim is untrusted text from another site: keep only well-formed fields.
+ *
+ * :param entry: The manifest entry.
+ * :param hash: The hash of the network as loaded.
+ * :return: [{model, rate, split, current}]. current says whether the claim names this exact
+ *   version of the network; rate is null when the publisher gives none.
+ */
+export function publisherClaims(entry, hash) {
+  const list = entry?.["x-tested-models"];
+  if (!Array.isArray(list)) return [];
+  const rate = (x) => (typeof x === "number" && x >= 0 && x <= 1 ? x : null);
+  return list.filter((c) => c && typeof c.model === "string" && c.model.trim()).slice(0, 8).map((c) => {
+    const held = rate(c.holdout_pass_rate);
+    const train = rate(c.train_pass_rate);
+    return { model: c.model.trim().slice(0, 120), rate: held ?? train, split: held !== null ? "held-out" : train !== null ? "training" : null, current: c.network_sha256 === hash };
+  });
+}
+
+/**
  * Compile a network config already in hand, with the same validation as loadTarget.
  *
  * :param config: The parsed network config.

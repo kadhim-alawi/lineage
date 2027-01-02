@@ -3,7 +3,7 @@
 
 import { casesFor } from "./suite.js";
 import { lineDiff } from "./operators.js";
-import { PRESETS } from "./lab.js";
+import { MAX_MODELS, PRESETS } from "./lab.js";
 import { CLEAR_GAINS, VERDICT_TEXT, wilson } from "./stats.js";
 import { familyTree, scatter, intervals } from "./charts.js";
 import { h, fill, pct, num, compact, short, plural, time, money, download, ask } from "./dom.js";
@@ -46,8 +46,8 @@ export class LabView {
 
     const part = (id, attrs = {}) => { const el = h("div", { id, ...attrs }); return el; };
     this.parts = {
-      strip: part("part-strip"), message: part("part-message"), results: part("part-results"), run: part("part-run"),
-      evolution: part("part-evolution"), tests: part("part-tests"), reach: part("part-reach"), history: part("part-history"),
+      strip: part("part-strip"), message: part("part-message"), results: part("part-results"), evolution: part("part-evolution"), run: part("part-run"), models: part("part-models"),
+      ask: part("part-ask"), tests: part("part-tests"), reach: part("part-reach"), history: part("part-history"),
     };
     this.live = h("p", { class: "sr", role: "status", "aria-live": "polite" });
     this.root.append(...Object.values(this.parts), this.runbar = this.makeRunbar(), this.live);
@@ -118,13 +118,18 @@ export class LabView {
     this.loadButton.disabled = st.busy;
     this.practiceButton.disabled = st.busy;
     fill(this.heroNote, st.error && !st.target ? h("div", { class: "note bad" }, h("p", {}, st.error)) : null);
-    this.when("strip", [st.target, st.busy], () => this.drawStrip(st));
+    this.when("strip", [st.target, st.claims, st.busy], () => this.drawStrip(st));
     this.when("message", [st.error, st.notice, st.target], () => (st.target && (st.error || st.notice) ? h("div", { class: `note ${st.error ? "bad" : ""}`, role: st.error ? "alert" : "status" }, st.error ? h("p", {}, st.error) : null, st.notice ? h("p", {}, st.notice) : null) : null));
     this.when("results", [st.record, st.holdout, st.baseline, st.busy], () => (st.record ? this.drawResults(st) : st.baseline && !st.busy ? this.drawBaseline(st) : null));
     this.when("run", [st.target, st.suite, st.busy, modelKey, st.preset, st.params, st.budgetTokens, st.price, st.proposerModel, st.baseline], () => (st.target && st.suite && !st.busy ? this.drawRun(st, model) : null));
+    // Before a result, evolving comes first. After one, trying the descendant does.
+    const first = Boolean(st.record);
+    if (first !== this.askFirst) { this.askFirst = first; if (first) this.parts.run.before(this.parts.ask); else this.parts.models.after(this.parts.ask); }
+    this.when("ask", [st.target, st.suite, st.asked, st.busy, st.result, modelKey], () => (st.target && st.suite && (model.ready || this.lab.practiceReady) ? this.drawAsk(st, model) : null));
+    this.when("models", [st.target, st.suite, st.models, st.busy, st.baseline, st.result, modelKey], () => (st.target && st.suite && (model.ready || st.models) ? this.drawModels(st, model) : null));
     this.when("evolution", [st.individuals, st.events, st.result, this.selected], () => (st.individuals.length ? this.drawEvolution(st) : null));
     this.when("tests", [st.target, st.suite, st.suiteErrors, st.baseline, st.result, st.holdout, st.busy, modelKey], () => (st.target ? this.drawTests(st, model) : null));
-    this.when("reach", [st.target, st.lint], () => (st.target ? this.drawReach(st) : null));
+    this.when("reach", [st.target, st.lint, st.claims], () => (st.target ? this.drawReach(st) : null));
     this.when("history", [st.record, st.target, st.phase], () => this.drawHistory(st));
     this.runbar.hidden = !st.busy || !st.progress;
     this.renderProgress();
@@ -133,7 +138,7 @@ export class LabView {
   drawStrip(st) {
     if (!st.target) return null;
     return h("div", { class: "strip" },
-      h("div", {}, h("h1", { tabindex: "-1" }, st.target.name), h("p", { class: "soft" }, `Published by ${new URL(st.target.base).host}, version ${short(st.target.hash)}`)),
+      h("div", {}, h("h1", { tabindex: "-1" }, st.target.name), h("p", { class: "soft" }, `Published by ${new URL(st.target.base).host}, version ${short(st.target.hash)}`), st.claims.length ? h("p", { class: "soft", id: "claims" }, claimsText(st.claims)) : null),
       h("div", { class: "buttons" }, h("button", { type: "button", "data-k": "change", disabled: st.busy, onclick: () => { this.lab.unload(); this.urlInput.focus(); } }, "Load another network")));
   }
 
@@ -203,6 +208,63 @@ export class LabView {
             model.ready ? h("button", { type: "button", id: "baseline", "data-k": "baseline", onclick: () => this.act(() => this.lab.measureBaseline()) }, `Only test it (${compact(b.tokens)} tokens)`) : null,
             practice,
             model.ready ? null : h("button", { type: "button", class: practice ? "" : "main", "data-k": "setup", onclick: () => this.openModel() }, "Set up model")))));
+  }
+
+  /** One question of the visitor's own, to both networks. */
+  drawAsk(st, model) {
+    const both = this.lab.hasDescendant;
+    const practice = this.lab.asksPractice;
+    const input = h("input", { id: "ask-input", "data-k": "ask-input", maxlength: 500, autocomplete: "off", required: true, placeholder: st.suite.cases[0]?.input || "", value: this.question ?? st.asked?.question ?? "", oninput: (event) => { this.question = event.target.value; } });
+    return h("section", { class: "panel", "aria-labelledby": "ask-h" },
+      h("h2", { id: "ask-h" }, both ? "Ask both yourself" : "Ask it yourself"),
+      h("p", { class: "soft" }, practice ? "The simulation answers, not an AI model. It understands only questions like those in the tests." : `Runs on ${model.modelName} and costs a few thousand tokens. Actions are recorded stand-ins, so dates and bookings outside the tests may have no answer.`),
+      h("form", { class: "ask", onsubmit: (event) => { event.preventDefault(); this.act(() => this.lab.askBoth(input.value)); } },
+        h("label", { for: "ask-input" }, "Your question"),
+        h("div", { class: "url" }, input, h("button", { type: "submit", "data-k": "ask-go", disabled: st.busy }, both ? "Ask both" : "Ask"))),
+      st.asked ? h("div", { id: "asked" },
+        h("p", { class: "question" }, st.asked.question),
+        h("div", { class: "answers" }, st.asked.answers.map((a) => h("div", { class: `answer ${a.network === "Published" ? "parent-a" : "champ-a"}` }, h("h3", {}, a.network), h("blockquote", { tabindex: "0", "aria-label": `${a.network} answer` }, a.text || "(no answer)"),
+          h("p", { class: "fine" }, [a.actions.length ? `Actions: ${a.actions.join(", ")}` : "No actions", `${num(a.tokens)} tokens`].join(" · "))))),
+        h("p", { class: "fine" }, st.asked.simulated ? "Simulated answers. Not scored." : `Answered by ${st.asked.model}. Not scored.`)) : null);
+  }
+
+  /** The same tests on several models: where the network holds up, and where a gain does. */
+  drawModels(st, model) {
+    const plan = this.lab.comparisonPlan();
+    const rows = st.models?.rows || [];
+    const scored = rows.filter((r) => !r.error);
+    const input = h("input", { id: "models", "data-k": "models", value: this.modelNames ?? (model.ready ? `${model.modelName}, ` : ""), spellcheck: "false", autocomplete: "off", autocapitalize: "none", oninput: (event) => { this.modelNames = event.target.value; cost(); } });
+    const button = h("button", { type: "button", id: "compare", "data-k": "compare", disabled: st.busy || !model.ready, onclick: () => this.act(() => this.lab.compareModels(names())) });
+    const names = () => [...new Set(input.value.split(/[,\n]/).map((n) => n.trim()).filter(Boolean))];
+    const cost = () => {
+      const fresh = model.ready ? names().filter((n) => !this.lab.measuredRow(n, model.routerHost, plan.pair)).length : 0;
+      button.textContent = `Compare (about ${compact(fresh * plan.runs * this.lab.tokensPerCase())} tokens)`;
+    };
+    cost();
+    const pair = st.models?.pair;
+    const rate = (side) => (side ? h("span", {}, h("strong", {}, pct(side.rate)), h("span", { class: "fine" }, ` ${side.passed} of ${side.total}`), h("span", { class: "meter", "aria-hidden": "true" }, bar(side.rate))) : "–");
+    const split = scored.length > 1 ? st.suite.cases.filter((c) => c.split === st.models.split && new Set(scored.map((r) => r.published.cases[c.id])).size > 1) : [];
+    return h("section", { class: "panel", "aria-labelledby": "mod-h" },
+      h("h2", { id: "mod-h" }, scored.length > 1 ? modelsTitle(scored, pair) : "Does it hold up on other models?"),
+      h("p", {}, plan.pair
+        ? "Visitors bring their own model. Run the published network and the descendant on models the descendant was not bred on, using the held-out tests."
+        : "Visitors bring their own model, and a network tuned for one may do badly on another. Run the training tests on several at your provider."),
+      rows.length ? h("div", { class: "scroll", "data-scroll": "models", tabindex: "0", role: "region", "aria-label": "Scores by model" }, h("table", { class: "scores" },
+        h("caption", { class: "sr" }, `Share of ${pair ? "held-out" : "training"} tests passed, by model`),
+        h("thead", {}, h("tr", {}, ["Model", "Published", pair ? "Descendant" : null, pair ? "Verdict" : null, "Tokens per test"].filter(Boolean).map((t) => h("th", { scope: "col" }, t)))),
+        h("tbody", {}, rows.map((r) => h("tr", {}, h("th", { scope: "row" }, r.model),
+          r.error ? h("td", { colspan: pair ? 4 : 2, class: "fail" }, r.error) : [
+            h("td", { class: "parent" }, rate(r.published)),
+            pair ? h("td", { class: "champ" }, rate(r.descendant)) : null,
+            pair ? h("td", {}, { better: "Better", likely_better: "Probably better", no_clear_difference: "No clear difference", worse: "Worse" }[r.comparison?.verdict] || "–") : null,
+            h("td", {}, pair ? `${num(r.published.tokens)} to ${num(r.descendant.tokens)}` : num(r.published.tokens))]))))) : null,
+      split.length ? h("details", { "data-k": "split" }, h("summary", {}, `${plural(split.length, "question")} split the models`),
+        h("div", { class: "scroll", "data-scroll": "split", tabindex: "0", role: "region", "aria-label": "Questions that split the models" }, h("table", { class: "scores" },
+          h("caption", { class: "sr" }, "The published network, by question and model"),
+          h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Question"), scored.map((r) => h("th", { scope: "col" }, r.model)))),
+          h("tbody", {}, split.map((c) => h("tr", {}, h("th", { scope: "row" }, c.input), scored.map((r) => { const x = r.published.cases[c.id]; return h("td", { class: x === 1 ? "pass" : x ? "" : "fail" }, x === 1 ? "passes" : x ? pct(x) : x === 0 ? "fails" : "–"); }))))))) : null,
+      scored.length ? h("p", { class: "fine" }, `A model tested here for the first time answers each question once, so a gap of one or two questions may be chance.`) : null,
+      model.ready ? h("div", { class: "ask" }, h("label", { for: "models" }, "Models"), h("div", { class: "url" }, input, button), h("p", { class: "fine" }, `Up to ${MAX_MODELS} names, separated by commas, spelled as your provider spells them. Scores you already have are reused.`)) : null);
   }
 
   drawEvolution(st) {
@@ -378,7 +440,7 @@ export class LabView {
       h("dl", { class: "facts" },
         h("div", {}, h("dt", {}, "Model"), h("dd", {}, baseline.model)),
         h("div", {}, h("dt", {}, "Tokens per test"), h("dd", {}, num(baseline.summary.tokens)))),
-      h("p", { class: "soft" }, "Each question and answer is listed under The tests. This score is not kept after a reload."));
+      h("p", { class: "soft" }, "Each question and answer is listed under The tests. Past scores are kept in this browser."));
   }
 
   drawResults(st) {
@@ -414,6 +476,7 @@ export class LabView {
           h("div", {}, h("dt", {}, "Spent"), h("dd", {}, `${num(record.evolution.tokens_spent)} tokens${st.budget?.cost ? `, ${money(st.budget.cost)}` : ""}`))),
         !same && change > 25 ? h("p", { class: "note" }, `It passes more by doing more: each answer costs about ${change}% more tokens, mostly because it now looks things up.`) : null,
         dropped.length ? h("div", { class: "note warn" }, h("p", {}, "The descendant no longer has these lines, which look like safety rules. Check that nothing important went with them."), h("ul", {}, dropped.map((l) => h("li", {}, l)))) : null),
+      this.drawExample(st),
       same ? null : h("section", { class: "panel", "aria-labelledby": "diff-h" },
         h("h2", { id: "diff-h" }, "What changed"),
         changes.map((d, k) => h("details", { class: "diff", "data-k": `diff-${d.path}`, open: k < 2 }, h("summary", {}, h("code", {}, d.path)), h("pre", {}, contextDiff(d.before, d.after).map((l) => h("span", { class: l.type }, `${{ add: "+ ", del: "− ", same: "  ", gap: "" }[l.type]}${l.text || " "}`)))))),
@@ -422,10 +485,35 @@ export class LabView {
         h("p", {}, same ? "The record still shows what was tried." : "The network file is a drop-in replacement. Lineage publishes nothing: if this is your site, put the file in place of the old one. If it isn't, send its owner the bundle."),
         this.files = h("ul", { class: "files" }),
         h("div", { class: "buttons" }, h("button", { type: "button", "data-k": "check", onclick: () => this.onVerify?.(this.lab.bundle()) }, "Check this record")),
-        snippet ? h("details", { "data-k": "snippet" }, h("summary", {}, "Say which model it was tested on"), h("p", {}, "The web's agent spec has no standard field for this yet. Lineage proposes this entry for the network in agent-manifest.json:"), h("pre", {}, snippet)) : null,
+        snippet ? h("details", { "data-k": "snippet" }, h("summary", {}, "Tell visitors which model it was tested on"), h("p", {}, "The web's agent spec has no standard field for this yet, so Lineage proposes one. Once the new network file is live, add this to its entry in agent-manifest.json, or run ", h("code", {}, "lineage declare"), ". Lineage then shows your claim to anyone who loads the network, and says when it is about another version."), h("pre", {}, snippet)) : null,
         h("details", { "data-k": "record" }, h("summary", {}, "Read the lineage record"), h("pre", { class: "json" }, JSON.stringify(record, null, 2))),
         this.fillFiles()),
     ];
+  }
+
+  /**
+   * The clearest held-out question each way: one the descendant fixed, and one it broke. A
+   * page that showed only the first would flatter it.
+   */
+  drawExample(st) {
+    const { parent, champion } = st.holdout || {};
+    if (!parent || !champion || parent === champion) return null;
+    const runs = (side, id) => side.trials.flatMap((t) => t.cases.filter((c) => c.id === id));
+    const rate = (list) => list.filter((r) => r.pass).length / (list.length || 1);
+    const items = st.suite.cases.filter((c) => c.split === "holdout").map((c) => { const a = runs(parent, c.id); const b = runs(champion, c.id); return { c, a, b, gap: rate(b) - rate(a) }; }).sort((x, y) => y.gap - x.gap);
+    const best = items[0]?.gap > 0 ? items[0] : null;
+    const worst = items[items.length - 1]?.gap < 0 ? items[items.length - 1] : null;
+    if (!best && !worst) return null;
+    const show = ({ c, a, b, gap }) => [
+      h("p", { class: "question" }, c.input),
+      h("div", { class: "answers" }, [["Published", "parent-a", a, gap > 0], ["Descendant", "champ-a", b, gap < 0]].map(([label, kind, list, failing]) => {
+        const run = list.find((r) => r.pass !== failing) || list[0];
+        return h("div", { class: `answer ${kind}` }, h("h3", {}, label, " ", h("span", { class: run.pass ? "pass" : "fail" }, run.pass ? "passes" : "fails")), h("blockquote", { tabindex: "0", "aria-label": `${label} answer` }, run.answer || run.error || "(no answer)"),
+          run.pass ? null : h("ul", { class: "checks" }, run.checks.filter((k) => !k.pass).map((k) => h("li", { class: "no" }, checkText(k)))));
+      }))];
+    return h("section", { class: "panel", "aria-labelledby": "ex-h", id: "example" },
+      best ? [h("h2", { id: "ex-h" }, "A question it now gets right"), h("p", { class: "soft" }, "Held out, so no agent that wrote changes saw it."), show(best)] : null,
+      worst ? [h(best ? "h3" : "h2", { id: best ? null : "ex-h" }, "And one it gets wrong now"), show(worst)] : null);
   }
 
   fillFiles() {
@@ -435,16 +523,37 @@ export class LabView {
   }
 
   drawHistory(st) {
-    const list = this.lab.history();
-    if (!list.length || (list.length === 1 && st.record && list[0].at === st.record.created_at)) return null;
+    const all = this.lab.history();
+    const list = all.length === 1 && st.record && all[0].at === st.record.created_at ? [] : all;
+    const scores = this.lab.scores();
+    if (!list.length && !scores.length) return null;
     return h("section", { class: "panel", "aria-labelledby": "hist-h" },
       h("h2", { id: "hist-h" }, "Past runs"),
       h("p", { class: "soft" }, "Kept in this browser only."),
+      scores.length ? h("details", { "data-k": "scores", open: !list.length }, h("summary", {}, plural(scores.length, "test score")), h("ul", { class: "files" }, scores.map((x) => h("li", {}, h("strong", {}, `${x.passed} of ${x.total}`), h("span", {}, [x.suite, x.simulated ? "practice" : x.model, x.network, new Date(x.at).toLocaleString()].join(", ")))))) : null,
       h("ul", { class: "files" }, list.map((run) => h("li", {},
         h("strong", {}, run.network), h("span", {}, [new Date(run.at).toLocaleString(), run.summary.simulated ? "practice" : run.summary.model, run.summary.holdout.child !== null ? `held-out ${pct(run.summary.holdout.parent)} to ${pct(run.summary.holdout.child)}` : "no held-out score"].join(", ")),
         h("button", { type: "button", class: "text", onclick: () => this.onVerify?.(run.bundle) }, "Open")))),
       h("button", { type: "button", class: "text", onclick: () => { this.lab.forgetHistory(); this.seen.delete("history"); this.render(); } }, "Forget past runs"));
   }
+}
+
+const bar = (rate) => { const el = h("span"); el.style.width = `${Math.round(rate * 100)}%`; return el; };
+
+/** What a comparison shows, without claiming more than the numbers do. */
+function modelsTitle(rows, pair) {
+  if (pair) {
+    const good = rows.filter((r) => r.comparison?.verdict === "better").length;
+    return `The descendant is clearly better on ${good} of ${rows.length} models`;
+  }
+  const rates = rows.map((r) => r.published.rate);
+  const [lo, hi] = [Math.min(...rates), Math.max(...rates)];
+  return lo === hi ? `${pct(hi)} on all ${rows.length} models` : `From ${pct(lo)} to ${pct(hi)}, depending on the model`;
+}
+
+function claimsText(claims) {
+  const list = claims.map((c) => `${c.model}${c.rate === null ? "" : ` (${pct(c.rate)} of ${c.split} tests)`}${c.current ? "" : ", an earlier or unnamed version"}`);
+  return `Its publisher says it was tested on ${list.join("; ")}. Test it here to check.`;
 }
 
 /** A line diff with long unchanged stretches folded away. */

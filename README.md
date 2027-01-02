@@ -15,6 +15,9 @@ Agent networks on the open web are plain files, so anyone can run one on their o
   - a changed front agent, interface, model or step limit
   - a test question or its expected answer copied into the instructions
 - **Reports honestly.** Held-out questions are never shown to the proposing agents and never used to choose survivors. Results carry 95% intervals and a paired significance test, and are worded to match: better, probably better, no clear difference, or worse. A provider failure stops the run and is never scored as a failed test.
+- **Compares models.** The same tests run on up to six models at the visitor's provider, and the page lists the questions that split them. After an evolution, both networks take the held-out tests on each model, which shows whether a gain carries over to models it was not bred on.
+- **Shows answers, not only scores.** Results lead with a held-out question the descendant fixed and, if there is one, a question it broke. **Ask both** puts any question to both networks side by side.
+- **Closes the loop.** A publisher can declare the tested model in its manifest (`lineage declare`). Lineage reads that claim when it loads a network, shows it as the publisher's claim, and says when it names another version.
 - **Has a hard budget.** Parallel calls reserve tokens before they are sent, and the held-out tests' share is kept back. **Stop** cancels requests in flight.
 - **Can be checked.** The Verify page, or `lineage verify`, rebuilds the descendant from the parent edit by edit, recomputes every hash, runs the gate and leak check again, and can compare the parent with the live site. Scores are a claim until re-run, so Verify can run both networks again on *your* model.
 
@@ -51,6 +54,12 @@ node kit/lineage.mjs gate published.network.json changed.network.json --suite my
 ```bash
 node kit/lineage.mjs verify my_site.bundle.json
 ```
+
+```bash
+node kit/lineage.mjs declare agent-manifest.json my_site.bundle.json
+```
+
+`declare` writes `x-tested-models` into your manifest. It refuses a bundle that does not verify, a practice run, and a network file that is not the version tested.
 
 ```bash
 node kit/lineage.mjs test my_site.network.json my_site.suite.json --model MODEL --base-url https://router.example/v1 --min-pass 0.9
@@ -114,7 +123,7 @@ The end-to-end tests drive Chromium across the origins: no request before consen
 | 3.2, 5 Consent naming origin and purpose | The lab's consent card. A second origin, such as a HOCON file hosted elsewhere, asks again |
 | 4 BYOK | The visitor's key is sent only to their router. It is redacted from records and never put in URLs, prompts or exports. Tests check this |
 | 5 Untrusted peer content | Target text reaches Lineage's agents only inside randomly tagged data fences; target tools run as stubs |
-| 2.1, 3.2 (open item) Declared tested models | Records carry `tested_model_entry`, a proposed `x-tested-models` manifest entry (model, suite hash, pass rate) |
+| 2.1, 3.2 (open item) Declared tested models | Records carry `tested_model_entry`, a proposed `x-tested-models` manifest entry (model, network and suite hashes, pass rate). `lineage declare` writes it and `publisherClaims` in `loader.js` reads it |
 | 7 (open item) Versioning | Records chain parent and child SHA-256 over canonical JSON |
 
 ## Status and honest limits
@@ -125,7 +134,7 @@ The end-to-end tests drive Chromium across the origins: no request before consen
 - With few held-out questions, a real gain can look like luck. Aim for eight or more.
 - Hosting: `.github/workflows/pages.yml` deploys on push to `main`, putting Lineage at the Pages root and Tidepool at `/tidepool/`. All of an account's project Pages sites share one origin, so this demo is same-origin. For the cross-origin demo, host `peer/tidepool/` on its own origin, such as a custom subdomain, and set the repository variable `TIDEPOOL_URL` to its network URL. A Pages site is public even when the repository is private.
 - Static hosts cannot send the worker's Content-Security-Policy header, so the page uses a `<meta>` CSP.
-- With the reference runtime, `website_*` write actions run without a dialog. Only irreversible ones ask. Lineage marks `measure_baseline` and `start_evolution` irreversible so they always ask, with a token estimate.
+- With the reference runtime, `website_*` write actions run without a dialog. Only irreversible ones ask. Lineage marks `measure_baseline`, `start_evolution` and `compare_models` irreversible so they always ask, with a token estimate.
 
 ## License
 

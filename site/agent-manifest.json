@@ -79,6 +79,7 @@
       "start_practice_run",
       "measure_baseline",
       "start_evolution",
+      "compare_models",
       "stop_run",
       "get_lineage_formats"
     ]

@@ -2,8 +2,8 @@
 // the page and the assistant's site actions both drive. It emits "change" events; the
 // UI (ui.js) renders from lab.state.
 
-import { loadTarget, LoadError } from "./loader.js";
-import { validateSuite, casesFor } from "./suite.js";
+import { loadTarget, publisherClaims, LoadError } from "./loader.js";
+import { validateSuite, casesFor, SCORING_VERSION } from "./suite.js";
 import { runCase } from "./harness.js";
 import { evolve, evaluateOnce, scoreHoldout, summarizeTrials, publicView, DEFAULT_PARAMS } from "./evolve.js";
 import { buildRecord, collectAnswers, recordText, redact, verifyRecord } from "./record.js";
@@ -14,10 +14,19 @@ import { lintNetwork } from "./lint.js";
 import { capabilitySurface, surfaceSummary } from "./gate.js";
 import { textChanges } from "./operators.js";
 import { hashJson } from "./canonical.js";
+import { caseRates, wilson } from "./stats.js";
 
 const SESSION_KEY = "lineage-lab-v2";
 const HISTORY_KEY = "lineage-history-v1";
 const HISTORY_KEEP = 5;
+const SCORES_KEY = "lineage-scores-v1";
+const SCORES_KEEP = 12;
+/** The most models one comparison may name. */
+export const MAX_MODELS = 6;
+const MAX_QUESTION = 500;
+
+/** Everything measured for one network and suite. Loading another clears it. */
+const NO_RESULTS = Object.freeze({ baseline: null, events: [], individuals: [], result: null, holdout: null, record: null, models: null, asked: null });
 
 /** How hard to search. Each preset fixes the trials too, since they set how sure the result is. */
 export const PRESETS = {
@@ -70,12 +79,8 @@ export class Lab extends EventTarget {
       suite: null,
       suiteSource: null,
       suiteErrors: [],
-      baseline: null,
-      events: [],
-      individuals: [],
-      result: null,
-      holdout: null,
-      record: null,
+      claims: [], // what the publisher says it tested on
+      ...NO_RESULTS,
       budget: null,
       progress: null, // {stage, id, trial, done, total}
       practice: false, // the current or last run used the practice model
@@ -104,9 +109,9 @@ export class Lab extends EventTarget {
   /** Remember the target URL across the reload that saving AI settings causes. */
   persist() {
     try {
-      const { target, suite, suiteSource, preset, budgetTokens, price, proposerModel } = this.state;
+      const { target, suite, suiteSource, preset, budgetTokens, price, proposerModel, baseline, record } = this.state;
       const own = suite && !/^published by /.test(suiteSource || "") ? suite : null;
-      this.storage?.setItem(SESSION_KEY, JSON.stringify({ url: target?.url || null, suite: own, suiteSource, approved: [...this.approvedOrigins], preset, budgetTokens, price, proposerModel }));
+      this.storage?.setItem(SESSION_KEY, JSON.stringify({ url: target?.url || null, suite: own, suiteSource, approved: [...this.approvedOrigins], preset, budgetTokens, price, proposerModel, baseline: baseline?.for && !record ? redact(baseline, this.modelSource().secrets || []) : null }));
     } catch { /* storage full or off */ }
   }
 
@@ -127,7 +132,17 @@ export class Lab extends EventTarget {
     const loaded = await this.loadTarget(saved.url);
     if (loaded?.ok === false) return false;
     if (saved.suite) this.setSuite(saved.suite, saved.suiteSource);
+    // A score holds only for the very network and tests it was measured on.
+    if (saved.baseline && this.state.suite && saved.baseline.for === await this.fingerprint()) {
+      this.update({ baseline: saved.baseline, phase: "measured" });
+      this.persist();
+    }
     return true;
+  }
+
+  /** Names the loaded network, its tests and how they are scored. */
+  async fingerprint() {
+    return `${this.state.target.hash} ${await hashJson(this.state.suite)} ${SCORING_VERSION}`;
   }
 
   setPreset(name) {
@@ -173,12 +188,8 @@ export class Lab extends EventTarget {
         suite: null,
         suiteSource: null,
         suiteErrors: [],
-        baseline: null,
-        events: [],
-        individuals: [],
-        result: null,
-        holdout: null,
-        record: null,
+        claims: publisherClaims(target.entry, target.hash),
+        ...NO_RESULTS,
       });
       this.persist();
       await this.loadPublishedSuite().catch(() => {});
@@ -221,7 +232,7 @@ export class Lab extends EventTarget {
       this.update({ suiteErrors: errors });
       return { ok: false, errors };
     }
-    this.update({ suite, suiteSource: source, suiteErrors: [], baseline: null, result: null, holdout: null, record: null, events: [], individuals: [] });
+    this.update({ suite, suiteSource: source, suiteErrors: [], ...NO_RESULTS });
     this.persist();
     return { ok: true, errors: [] };
   }
@@ -229,7 +240,7 @@ export class Lab extends EventTarget {
   /** Put the network away and start again. Consent given in this tab stays. */
   unload() {
     if (this.state.busy) return;
-    this.update({ target: null, lint: null, suite: null, suiteSource: null, suiteErrors: [], baseline: null, events: [], individuals: [], result: null, holdout: null, record: null, phase: "start", error: null, notice: null });
+    this.update({ target: null, lint: null, suite: null, suiteSource: null, suiteErrors: [], ...NO_RESULTS, phase: "start", error: null, notice: null });
     this.persist();
   }
 
@@ -311,12 +322,12 @@ export class Lab extends EventTarget {
   /**
    * Start a step: check it can run, and set up its budget and Stop button.
    */
-  begin(phase, { practice, budgetTokens, clear = {} }) {
+  begin(phase, { practice, budgetTokens, priced = true, clear = {} }) {
     const { target, suite } = this.state;
     if (!target || !suite) throw new Error("Load a network and its tests first.");
     if (this.state.busy) throw new Error("The lab is busy with another step. Wait for it, or stop it first.");
     const model = this.model(practice);
-    const budget = new Budget({ maxTokens: budgetTokens, pricePerMillion: practice ? null : this.state.price });
+    const budget = new Budget({ maxTokens: budgetTokens, pricePerMillion: practice || !priced ? null : this.state.price });
     this.abort = new AbortController();
     this.update({ busy: true, error: null, notice: null, phase, practice, startedAt: Date.now(), budget: budget.snapshot(), progress: { stage: "Starting", id: null, trial: 1, done: 0, total: 0 }, ...clear });
     return { target, suite, model, budget, signal: this.abort.signal };
@@ -335,8 +346,10 @@ export class Lab extends EventTarget {
       });
       if (trial.ended?.code === "provider_error") throw new Error(providerText(trial.ended.message));
       if (!trial.cases.length) throw new Error(trial.ended?.message || "No test case finished.");
-      const baseline = { trial, summary: summarizeTrials([trial]), model: model.modelName, routerHost: model.routerHost, partial: !trial.complete, practice };
+      const baseline = { trial, summary: summarizeTrials([trial]), model: model.modelName, routerHost: model.routerHost, partial: !trial.complete, practice, for: await this.fingerprint() };
       this.update({ busy: false, phase: "measured", baseline, budget: budget.snapshot(), progress: null, notice: trial.ended ? `${trial.ended.message} ${trial.cases.length} cases finished.` : null });
+      this.persist();
+      if (trial.complete) this.rememberScore(model.modelName, trial, practice);
       return { simulated: practice, passRate: baseline.summary.passRate, tokensPerCase: Math.round(baseline.summary.tokens), cases: trial.cases.map((c) => ({ id: c.id, pass: c.pass })) };
     } catch (error) {
       this.update({ phase: "loaded", progress: null, budget: budget.snapshot() });
@@ -358,7 +371,7 @@ export class Lab extends EventTarget {
     const { target, suite, model, budget, signal } = this.begin("evolving", {
       practice,
       budgetTokens: practice ? Infinity : budgetTokens || this.budgetLimit(),
-      clear: { events: [], individuals: [], result: null, holdout: null, record: null, params: p },
+      clear: { events: [], individuals: [], result: null, holdout: null, record: null, models: null, asked: null, params: p },
     });
     const proposer = new AgentProposer({ lineageConfig: this.lineageConfig, model: model.client, modelName: (!practice && this.state.proposerModel) || model.modelName, budget, signal });
     const runCaseFn = this.runner(model, budget, signal);
@@ -410,6 +423,123 @@ export class Lab extends EventTarget {
     }
   }
 
+  /** Whether there is a descendant to compare with the published network. */
+  get hasDescendant() {
+    const { result } = this.state;
+    return Boolean(result && result.championId !== result.parentId);
+  }
+
+  /** What compareModels would run: which tests, and how many per model. */
+  comparisonPlan() {
+    const pair = this.hasDescendant && casesFor(this.state.suite, "holdout").length > 0;
+    const split = pair ? "holdout" : "train";
+    return { pair, split, runs: casesFor(this.state.suite, split).length * (pair ? 2 : 1) };
+  }
+
+  /** A score already paid for, when it came from this model at this provider. */
+  measuredRow(name, routerHost, pair) {
+    const { baseline, holdout, record } = this.state;
+    if (pair) return !record.simulated && record.model === name && record.router_host === routerHost && holdout?.parent && holdout.champion ? modelRow(name, holdout.parent.trials, holdout.champion.trials, holdout.comparison) : null;
+    return baseline && !baseline.practice && !baseline.partial && baseline.model === name && baseline.routerHost === routerHost ? modelRow(name, [baseline.trial]) : null;
+  }
+
+  /**
+   * Run the same tests on several models at the visitor's provider. Before an evolution that
+   * is the published network on the training tests. After one it is both networks on the
+   * held-out tests, which shows whether a gain carries over to models it was not bred on.
+   *
+   * :param names: Model names, up to MAX_MODELS.
+   * :return: {split, models: [{model, published, descendant, verdict, error}]}.
+   */
+  async compareModels(names) {
+    const list = [...new Set((names || []).map((n) => String(n).trim()).filter(Boolean))];
+    if (!list.length) throw new Error("Name at least one model.");
+    if (list.length > MAX_MODELS) throw new Error(`Compare at most ${MAX_MODELS} models at once.`);
+    if (!this.state.target || !this.state.suite) throw new Error("Load a network and its tests first.");
+    const before = this.state.phase;
+    const { pair, split, runs } = this.comparisonPlan();
+    // Prices differ by model, so this run counts tokens and not dollars.
+    const { target, suite, model, budget, signal } = this.begin("comparing", { practice: false, priced: false, budgetTokens: Math.max(100_000, runs * list.length * this.tokensPerCase() * 3), clear: { models: null } });
+    const { result } = this.state;
+    const concurrency = this.state.params.concurrency;
+    const rows = [];
+    let fatal = null;
+    try {
+      for (const name of list) {
+        let row = this.measuredRow(name, model.routerHost, pair);
+        if (!row) {
+          const runCaseFn = this.runner({ ...model, modelName: name }, budget, signal);
+          const show = (done, total, what) => this.progress({ stage: `${name}: ${what}`, id: null, trial: 1, done, total }, budget);
+          let ended;
+          if (pair) {
+            const scored = await scoreHoldout({ result, suite, runCase: runCaseFn, trials: 1, concurrency, onCase: (side, t, done, total) => show(done, total, side === "parent" ? "published network" : "descendant") });
+            ended = scored.ended;
+            if (!ended) row = modelRow(name, scored.parent.trials, scored.champion.trials, scored.comparison);
+          } else {
+            const trial = await evaluateOnce({ config: target.config, suite, split, concurrency, runCase: runCaseFn, onCase: (done, total) => show(done, total, "published network") });
+            ended = trial.ended;
+            if (!ended) { row = modelRow(name, [trial]); this.rememberScore(name, trial, false); }
+          }
+          if (ended) {
+            // One unknown model must not lose the others. A refused key or Stop ends it all.
+            row = { model: name, error: ended.code === "provider_error" ? providerText(ended.message) : ended.message };
+            if (ended.code !== "provider_error" || /\b40[123]\b/.test(ended.message)) fatal = ended;
+          }
+        }
+        rows.push(row);
+        this.update({ models: { split, pair, rows: [...rows] }, budget: budget.snapshot() });
+        if (fatal) break;
+      }
+      const stopped = fatal && fatal.code !== "provider_error";
+      this.update({ busy: false, phase: before, progress: null, budget: budget.snapshot(), notice: stopped ? "The comparison ended early. Finished models are shown." : null, error: fatal && !stopped ? providerText(fatal.message) : null });
+      return { split, models: rows.map((r) => ({ model: r.model, published: r.published?.rate ?? null, descendant: r.descendant?.rate ?? null, verdict: r.comparison?.verdict ?? null, error: r.error || null })) };
+    } catch (error) {
+      this.update({ phase: before, progress: null, budget: budget.snapshot() });
+      this.fail(error);
+      throw error;
+    } finally {
+      this.abort = null;
+    }
+  }
+
+  /** Whether askBoth would use the simulation: after a practice run, or with no model. */
+  get asksPractice() {
+    return this.practiceReady && (this.state.record ? this.state.record.simulated : !this.modelSource().ready);
+  }
+
+  /**
+   * Put one question of the visitor's own to the published network and, when there is one,
+   * to the descendant. Site actions are stand-ins, as in the tests. Nothing is scored.
+   *
+   * :param question: The question.
+   * :return: {question, model, simulated, answers: [{network, text, actions, tokens}]}.
+   */
+  async askBoth(question) {
+    const input = String(question || "").trim();
+    if (!input) throw new Error("Type a question first.");
+    if (input.length > MAX_QUESTION) throw new Error(`Keep the question under ${MAX_QUESTION} characters.`);
+    const before = this.state.phase;
+    const practice = this.asksPractice;
+    const { target, model, budget, signal } = this.begin("asking", { practice, budgetTokens: practice ? Infinity : 250_000, clear: { asked: null } });
+    try {
+      const sides = [["Published", target.config], ...(this.hasDescendant ? [["Descendant", this.state.result.champion.config]] : [])];
+      this.progress({ stage: sides.length > 1 ? "Asking both networks" : "Asking the published network" }, budget);
+      const run = this.runner(model, budget, signal);
+      const runs = await Promise.all(sides.map(([, config]) => run(config, { input })));
+      const ended = runs.find((r) => r.errorCode);
+      if (ended) throw new Error(ended.errorCode === "provider_error" ? providerText(ended.error) : ended.error);
+      const asked = redact({ question: input, model: model.modelName, simulated: practice, answers: runs.map((r, i) => ({ network: sides[i][0], text: r.shown || r.answer || r.error || "", actions: r.actionCalls.map((c) => c.name), agents: r.agentsCalled, tokens: r.tokens.total })) }, model.secrets || []);
+      this.update({ busy: false, phase: before, progress: null, budget: budget.snapshot(), asked });
+      return asked;
+    } catch (error) {
+      this.update({ phase: before, progress: null, budget: budget.snapshot() });
+      this.fail(error);
+      throw error;
+    } finally {
+      this.abort = null;
+    }
+  }
+
   stop() {
     if (!this.abort) return { ok: false, reason: "Nothing is running." };
     this.abort.abort();
@@ -439,8 +569,20 @@ export class Lab extends EventTarget {
     try { return JSON.parse(this.archive?.getItem(HISTORY_KEY) || "[]"); } catch { return []; }
   }
 
+  /** Keep a line about each finished test, so scores outlast the page. */
+  rememberScore(model, trial, simulated) {
+    const { target, suite } = this.state;
+    const score = { at: new Date().toISOString(), network: target.name, host: new URL(target.base).host, suite: suite.name, model, simulated, passed: trial.cases.filter((c) => c.pass).length, total: trial.cases.length };
+    try { this.archive?.setItem(SCORES_KEY, JSON.stringify([score, ...this.scores()].slice(0, SCORES_KEEP))); } catch { /* storage full or off */ }
+  }
+
+  /** Past scores, newest first. */
+  scores() {
+    try { const list = JSON.parse(this.archive?.getItem(SCORES_KEY) || "[]"); return Array.isArray(list) ? list : []; } catch { return []; }
+  }
+
   forgetHistory() {
-    try { this.archive?.removeItem(HISTORY_KEY); } catch { /* storage off */ }
+    try { this.archive?.removeItem(HISTORY_KEY); this.archive?.removeItem(SCORES_KEY); } catch { /* storage off */ }
     this.emit();
   }
 
@@ -579,12 +721,24 @@ export class Lab extends EventTarget {
       progress: s.progress,
       suite: s.suite ? { name: s.suite.name, source: s.suiteSource, train: casesFor(s.suite, "train").length, holdout: casesFor(s.suite, "holdout").length, sha256: await hashJson(s.suite) } : null,
       baseline: s.baseline ? { passRate: s.baseline.summary.passRate, tokensPerCase: Math.round(s.baseline.summary.tokens), failed: s.baseline.trial.cases.filter((c) => !c.pass).map((c) => ({ id: c.id, failed: c.checks.filter((k) => !k.pass).map((k) => k.detail) })) } : null,
+      publisher_says_tested_on: s.claims,
+      model_comparison: s.models ? { tests: s.models.split, models: s.models.rows.map((r) => ({ model: r.model, published: r.published?.rate ?? null, descendant: r.descendant?.rate ?? null, verdict: r.comparison?.verdict ?? null, error: r.error || null })) } : null,
       candidates: s.individuals.map((i) => ({ id: i.id, operator: i.operator, status: i.status, passRate: i.summary?.passRate ?? null, tokens: i.summary ? Math.round(i.summary.tokens) : null, rationale: i.rationale, rejectedFor: (i.violations || []).map((v) => v.message) })).slice(-20),
       record: s.record ? summarizeRecord(s.record) : null,
       budget: s.budget,
       estimates: s.suite ? { baseline: this.estimate("baseline"), evolve: this.estimate("evolve") } : null,
     };
   }
+}
+
+/** One model's line in a comparison. */
+function modelRow(model, published, descendant = null, comparison = null) {
+  const side = (trials) => {
+    const cases = trials.flatMap((t) => t.cases);
+    const ci = wilson(cases.filter((c) => c.pass).length, cases.length);
+    return { ...ci, tokens: cases.reduce((sum, c) => sum + c.tokens, 0) / (cases.length || 1), cases: Object.fromEntries([...caseRates(trials)].map(([id, r]) => [id, r.rate])) };
+  };
+  return { model, published: side(published), descendant: descendant ? side(descendant) : null, comparison };
 }
 
 /** Say what a provider error means for the visitor. */
